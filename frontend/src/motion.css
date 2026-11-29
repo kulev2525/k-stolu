@@ -1,0 +1,90 @@
+/* Движение отвечает на действие человека. Одна заставка — построение шкалы плана. */
+
+.button,
+.icon-button,
+.kitchen-button {
+  transition:
+    background-color 0.15s,
+    transform 0.1s;
+}
+
+.button:active:not(:disabled),
+.icon-button:active:not(:disabled),
+.kitchen-button:active {
+  transform: scale(0.97);
+}
+
+.recipe-item.is-selected .mark {
+  animation: mark-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes mark-pop {
+  from {
+    transform: scale(0.6);
+  }
+}
+
+.recipe-details,
+.cook-options[open] > :not(summary),
+.cook-background-body {
+  animation: reveal 0.2s ease-out;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.cook-current {
+  overflow-x: clip;
+}
+
+.step-title {
+  display: block;
+  animation: step-change 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes step-change {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+/* Шаги появляются слева направо в том порядке, в котором пойдёт готовка */
+.timeline-step {
+  animation: step-grow 0.45s calc(var(--at) * 0.8s)
+    cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes step-grow {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+.button-ring {
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
