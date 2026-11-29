@@ -1,0 +1,627 @@
+import { ArrowRight, ChevronDown, Clock3, Plus, Search, X } from "lucide-react";
+import { useRef, useState } from "react";
+import { isFinished } from "./cookingSession";
+import { CookingNow } from "./CookingNow";
+import { CustomDishForm } from "./CustomDishForm";
+import { DinnerComplete } from "./DinnerComplete";
+import { DinnerPlan } from "./DinnerPlan";
+import { KitchenSettings, loadKitchen } from "./KitchenSettings";
+import type { KitchenProfile } from "./KitchenSettings";
+import {
+  isCustomDish,
+  loadCustomDishes,
+  phases,
+  saveCustomDishes,
+} from "./customDishes";
+import type { CustomDish } from "./customDishes";
+import { DinnerPlate } from "./Plate";
+import { createPlan, PlanRequestError } from "./plans";
+import type { Plan } from "./plans";
+import { enableTimerSound } from "./timerSound";
+import { useCatalog } from "./useCatalog";
+import type { Equipment, Recipe } from "./useCatalog";
+import { useCooking } from "./useCooking";
+
+const equipmentNames: Record<Equipment, string> = {
+  burner: "плита",
+  pot: "кастрюля",
+  pan: "сковорода",
+  oven: "духовка",
+};
+
+function describeTools(recipe: Recipe) {
+  return recipe.equipment.map((item) => equipmentNames[item]).join(", ");
+}
+
+/** Чего из нужного блюду нет на кухне. Пустая строка — всё есть. */
+function missingEquipment(recipe: Recipe, kitchen: KitchenProfile) {
+  const missing: Record<Equipment, boolean> = {
+    burner: kitchen.burners < 1,
+    pot: kitchen.pots < 1,
+    pan: kitchen.pans < 1,
+    oven: !kitchen.oven,
+  };
+  const lacking = recipe.equipment.filter((item) => missing[item]);
+  return lacking.length
+    ? `${lacking.length > 1 ? "Нужны" : "Нужна"} ${lacking.map((item) => equipmentNames[item]).join(" и ")}`
+    : "";
+}
+
+const minimumDishes = 2;
+const maximumDishes = 3;
+type View = "catalog" | "custom" | "plan" | "session-plan" | "cooking";
+
+export function App() {
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<{ recipe: Recipe; color: number }[]>(
+    [],
+  );
+  const [dinnerExpanded, setDinnerExpanded] = useState(false);
+  const [kitchen, setKitchen] = useState(loadKitchen);
+  const [customDishes, setCustomDishes] = useState(loadCustomDishes);
+  const [opened, setOpened] = useState<string | null>(null);
+  const cooking = useCooking();
+  const { session, storageError } = cooking;
+  const [view, setView] = useState<View>(() =>
+    session ? "cooking" : "catalog",
+  );
+  const [preview, setPreview] = useState<Plan | null>(null);
+  const [servingInput, setServingInput] = useState<string | null>(null);
+  const [isPlanning, setIsPlanning] = useState(false);
+  const [planError, setPlanError] = useState("");
+  const request = useRef<AbortController | null>(null);
+  const planButton = useRef<HTMLButtonElement>(null);
+  const dinnerPanel = useRef<HTMLElement>(null);
+  const customButton = useRef<HTMLButtonElement>(null);
+  const catalogTitle = useRef<HTMLHeadingElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const { catalog, retry } = useCatalog(search);
+  const count = selected.length;
+  const longest = Math.max(
+    0,
+    ...selected.map(({ recipe }) => recipe.total_minutes),
+  );
+  const handsOn = selected.reduce(
+    (sum, { recipe }) => sum + recipe.active_minutes,
+    0,
+  );
+  const query = search.trim().toLocaleLowerCase("ru");
+  const recipes = [
+    ...customDishes.filter(({ name }) =>
+      name.toLocaleLowerCase("ru").includes(query),
+    ),
+    ...(catalog.status === "ready" ? catalog.recipes : []),
+  ];
+
+  function toggleRecipe(recipe: Recipe) {
+    cancelPlanRequest();
+    setSelected((current) => {
+      if (current.some((item) => item.recipe.id === recipe.id)) {
+        return current.filter((item) => item.recipe.id !== recipe.id);
+      }
+      const color = [1, 2, 3].find(
+        (slot) => !current.some((item) => item.color === slot),
+      );
+      return color ? [...current, { recipe, color }] : current;
+    });
+  }
+
+  function removeFromDinner(recipe: Recipe, slot: number) {
+    toggleRecipe(recipe);
+    requestAnimationFrame(() => {
+      const remaining =
+        dinnerPanel.current?.querySelectorAll<HTMLButtonElement>(
+          ".dinner-list button",
+        );
+      const next = remaining?.[slot] ?? remaining?.[slot - 1];
+      if (next) next.focus();
+      else {
+        const toggle =
+          dinnerPanel.current?.querySelector<HTMLButtonElement>(
+            ".dinner-toggle",
+          );
+        (toggle?.offsetWidth ? toggle : catalogTitle.current)?.focus();
+      }
+    });
+  }
+
+  function saveKitchen(profile: KitchenProfile) {
+    cancelPlanRequest();
+    setKitchen(profile);
+    setSelected((current) =>
+      current.filter(({ recipe }) => !missingEquipment(recipe, profile)),
+    );
+    if (view === "plan") backToCatalog();
+  }
+
+  function clearSearch() {
+    setSearch("");
+    searchInput.current?.focus();
+  }
+
+  function addDish(dish: CustomDish) {
+    const next = [dish, ...customDishes];
+    try {
+      saveCustomDishes(next);
+    } catch {
+      return false;
+    }
+    setCustomDishes(next);
+    setSearch("");
+    setOpened(dish.id);
+    setView("catalog");
+    requestAnimationFrame(() => customButton.current?.focus());
+    return true;
+  }
+
+  function newDinner() {
+    cooking.leave();
+    setServingInput(null);
+    setDinnerExpanded(false);
+    setSelected([]);
+    setSearch("");
+    setOpened(null);
+    setView("catalog");
+    requestAnimationFrame(() => catalogTitle.current?.focus());
+  }
+
+  function backToCatalog() {
+    setPreview(null);
+    setView("catalog");
+    requestAnimationFrame(() =>
+      (selected.length >= minimumDishes
+        ? planButton
+        : catalogTitle
+      ).current?.focus(),
+    );
+  }
+
+  function cancelPlanRequest() {
+    request.current?.abort();
+    request.current = null;
+    setPlanError("");
+    setIsPlanning(false);
+  }
+
+  async function buildPlan() {
+    if (count < minimumDishes || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setIsPlanning(true);
+    setPlanError("");
+    try {
+      const plan = await createPlan(
+        selected.map(({ recipe }) => recipe),
+        kitchen,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      setPreview({
+        ...plan,
+        dishColors: Object.fromEntries(
+          selected.map(({ recipe, color }) => [recipe.id, color]),
+        ),
+      });
+      setView("plan");
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setPlanError(
+        error instanceof PlanRequestError
+          ? error.message
+          : "Не удалось рассчитать план. Попробуйте ещё раз.",
+      );
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setIsPlanning(false);
+      }
+    }
+  }
+
+  const header = (
+    <header className="site-header">
+      <div className="shell header-content">
+        <span className="wordmark">К столу</span>
+        <KitchenSettings profile={kitchen} onSave={saveKitchen} />
+      </div>
+    </header>
+  );
+
+  if (view === "custom") {
+    return (
+      <>
+        {header}
+        <CustomDishForm
+          onSave={addDish}
+          onBack={() => {
+            setView("catalog");
+            requestAnimationFrame(() => customButton.current?.focus());
+          }}
+        />
+      </>
+    );
+  }
+
+  const reviewedSession = view === "session-plan" ? session : null;
+  const plan = view === "session-plan" ? reviewedSession?.plan : preview;
+  if ((view === "plan" || view === "session-plan") && plan) {
+    return (
+      <>
+        {header}
+        <DinnerPlan
+          plan={plan}
+          startedAt={reviewedSession?.startedAt}
+          targetServingAt={reviewedSession?.targetServingAt}
+          servingInput={servingInput}
+          onServingInput={setServingInput}
+          example={reviewedSession?.example}
+          updating={reviewedSession?.needsPlan}
+          actionLabel={
+            reviewedSession
+              ? "Продолжить готовку"
+              : session && !isFinished(session)
+                ? "Начать новый ужин"
+                : "Начать готовку"
+          }
+          onCook={(target) => {
+            if (!reviewedSession) {
+              if (
+                session &&
+                !isFinished(session) &&
+                !window.confirm(
+                  "Завершить текущую готовку и начать новый ужин?",
+                )
+              ) {
+                return;
+              }
+              cooking.start(plan, kitchen, target);
+              setServingInput(null);
+              setPreview(null);
+            }
+            enableTimerSound();
+            setView("cooking");
+          }}
+          onBack={backToCatalog}
+        />
+      </>
+    );
+  }
+
+  if (view === "cooking" && session) {
+    return (
+      <>
+        {header}
+        {isFinished(session) ? (
+          <DinnerComplete
+            session={session}
+            storageError={storageError}
+            onFeedback={cooking.setFeedback}
+            onNew={newDinner}
+          />
+        ) : (
+          <CookingNow
+            session={session}
+            storageError={storageError}
+            planError={cooking.planError}
+            onRetry={cooking.retryPlan}
+            onAction={cooking.act}
+            onBack={() => setView("session-plan")}
+          />
+        )}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {header}
+      <main className="shell page">
+        <div className="intro catalog-intro">
+          <div>
+            <h1 ref={catalogTitle} tabIndex={-1}>
+              Что готовим сегодня?
+            </h1>
+            <p>Выберите 2–3 блюда для ужина.</p>
+          </div>
+          <DinnerPlate
+            className="catalog-plate"
+            colors={selected.map(({ color }) => color)}
+          />
+        </div>
+
+        <div className="workspace">
+          <section
+            aria-labelledby="catalog-title"
+            className="catalog"
+            onFocusCapture={(event) => {
+              const target = event.target;
+              if (!target.matches(":focus-visible")) return;
+              requestAnimationFrame(() => {
+                const panel = dinnerPanel.current;
+                if (
+                  !panel ||
+                  target !== document.activeElement ||
+                  getComputedStyle(panel).position !== "sticky"
+                )
+                  return;
+                const dock = panel.getBoundingClientRect();
+                const field = target.getBoundingClientRect();
+                if (
+                  field.right > dock.left &&
+                  field.left < dock.right &&
+                  field.bottom > dock.top &&
+                  field.top < dock.bottom
+                ) {
+                  window.scrollBy(0, field.bottom - dock.top + 8);
+                }
+              });
+            }}
+          >
+            <div className="panel-heading">
+              <h2 id="catalog-title">Каталог блюд</h2>
+              <button
+                className="button add-dish-button"
+                ref={customButton}
+                type="button"
+                onClick={() => {
+                  cancelPlanRequest();
+                  setView("custom");
+                }}
+              >
+                <Plus size={18} aria-hidden="true" />
+                Своё блюдо
+              </button>
+            </div>
+            <div className="search-field">
+              <Search size={18} strokeWidth={1.75} aria-hidden="true" />
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label="Поиск блюд по названию"
+                placeholder="Поиск по названию"
+                value={search}
+                onChange={(event) => setSearch(event.currentTarget.value)}
+              />
+              {search && (
+                <button
+                  className="icon-button"
+                  type="button"
+                  aria-label="Очистить поиск"
+                  onClick={clearSearch}
+                >
+                  <X size={18} strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {catalog.status === "loading" && (
+              <p className="catalog-message" role="status">
+                Загружаем блюда…
+              </p>
+            )}
+            {catalog.status === "error" && (
+              <div className="catalog-message">
+                <p role="alert">Не удалось загрузить каталог.</p>
+                <button className="button" type="button" onClick={retry}>
+                  Повторить
+                </button>
+              </div>
+            )}
+            {catalog.status === "ready" && recipes.length === 0 && (
+              <p className="catalog-message" role="status">
+                {search.trim()
+                  ? "По этому запросу ничего не найдено. Попробуйте другое название."
+                  : "В каталоге пока нет блюд."}
+              </p>
+            )}
+            {recipes.length > 0 && (
+              <ul className="recipe-list">
+                {recipes.map((recipe) => {
+                  const color = selected.find(
+                    (item) => item.recipe.id === recipe.id,
+                  )?.color;
+                  const added = color !== undefined;
+                  const missing = missingEquipment(recipe, kitchen);
+                  const isOpen = opened === recipe.id;
+                  const detailsId = `details-${recipe.id}`;
+                  const custom = isCustomDish(recipe) ? recipe : null;
+                  return (
+                    <li
+                      className={`recipe-item${added ? ` is-selected dish-tone-${color}` : ""}`}
+                      key={recipe.id}
+                    >
+                      <div className="recipe-row">
+                        <button
+                          className="recipe"
+                          type="button"
+                          aria-pressed={added}
+                          disabled={
+                            !!missing || (!added && count >= maximumDishes)
+                          }
+                          onClick={() => toggleRecipe(recipe)}
+                        >
+                          <span className="mark" aria-hidden="true">
+                            {color ?? <Plus size={15} />}
+                          </span>
+                          <span className="recipe-text">
+                            <span className="recipe-name">{recipe.name}</span>
+                            <span className="recipe-meta">
+                              <Clock3 size={14} aria-hidden="true" />
+                              <strong>{recipe.total_minutes} мин</strong>{" "}
+                              <span>{describeTools(recipe)}</span>
+                            </span>
+                            {missing && (
+                              <span className="recipe-missing">{missing}</span>
+                            )}
+                          </span>
+                        </button>
+                        <button
+                          className="icon-button expand-button"
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-controls={detailsId}
+                          aria-label={`${custom ? "Шаги" : "Продукты"}: ${recipe.name}`}
+                          onClick={() => setOpened(isOpen ? null : recipe.id)}
+                        >
+                          <ChevronDown
+                            size={20}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                      {isOpen && (
+                        <div className="recipe-details" id={detailsId}>
+                          {custom ? (
+                            <>
+                              <p className="details-title">
+                                Своё блюдо · руками {recipe.active_minutes} мин
+                              </p>
+                              <ol className="custom-phases">
+                                {phases.map(({ id, label }) => (
+                                  <li key={id}>
+                                    <strong>{label}</strong>
+                                    <span>{custom.instructions[id]}</span>
+                                  </li>
+                                ))}
+                              </ol>
+                            </>
+                          ) : (
+                            <>
+                              <p className="details-title">
+                                Продукты · руками {recipe.active_minutes} мин
+                              </p>
+                              <ul>
+                                {recipe.ingredients.map((item) => (
+                                  <li key={item}>{item}</li>
+                                ))}
+                              </ul>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <aside
+            ref={dinnerPanel}
+            aria-labelledby="dinner-title"
+            className="dinner"
+          >
+            <div className="panel-heading">
+              <h2 id="dinner-title">Ваш ужин</h2>
+              <div className="dinner-summary">
+                <DinnerPlate
+                  className="dock-plate"
+                  colors={selected.map(({ color }) => color)}
+                />
+                <span className="count">
+                  {count} из {maximumDishes}
+                  <span className="visually-hidden"> блюд</span>
+                </span>
+                <button
+                  type="button"
+                  className="icon-button dinner-toggle"
+                  aria-label={
+                    dinnerExpanded
+                      ? "Свернуть состав ужина"
+                      : "Показать состав ужина"
+                  }
+                  aria-expanded={dinnerExpanded}
+                  aria-controls="dinner-details"
+                  onClick={() => setDinnerExpanded(!dinnerExpanded)}
+                >
+                  <ChevronDown size={18} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div
+              id="dinner-details"
+              className={`dinner-details${dinnerExpanded ? " is-open" : ""}`}
+            >
+              {count === 0 ? (
+                <p className="empty-dinner">Здесь появятся выбранные блюда.</p>
+              ) : (
+                <ul className="dinner-list">
+                  {selected.map(({ recipe, color }, slot) => (
+                    <li key={recipe.id} className={`dish-tone-${color}`}>
+                      <span className="mark" aria-hidden="true">
+                        {color}
+                      </span>
+                      <span>{recipe.name}</span>
+                      <button
+                        className="icon-button"
+                        type="button"
+                        aria-label={`Убрать: ${recipe.name}`}
+                        onClick={() => removeFromDinner(recipe, slot)}
+                      >
+                        <X size={18} strokeWidth={1.75} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {count > 0 && (
+                <dl className="dinner-stats">
+                  <div>
+                    <dt>Самое долгое блюдо</dt>
+                    <dd>около {longest} мин</dd>
+                  </div>
+                  <div>
+                    <dt>Работа руками</dt>
+                    <dd>около {handsOn} мин</dd>
+                  </div>
+                </dl>
+              )}
+            </div>
+            <p className="dinner-status" role="status">
+              {count === 0 && "Выберите хотя бы два блюда."}
+              {count === 1 && "Добавьте ещё хотя бы одно блюдо."}
+              {count === minimumDishes && "Можно добавить ещё одно блюдо."}
+              {count === maximumDishes && "Выбрано три блюда."}
+            </p>
+            {planError && (
+              <p className="error-message" role="alert">
+                {planError}
+              </p>
+            )}
+            <button
+              ref={planButton}
+              className="button primary-button plan-submit"
+              type="button"
+              disabled={count < minimumDishes || isPlanning}
+              aria-busy={isPlanning}
+              onClick={buildPlan}
+            >
+              {isPlanning ? "Составляем план…" : "Составить план"}
+              {isPlanning ? (
+                <span className="button-ring" aria-hidden="true" />
+              ) : (
+                <ArrowRight size={18} aria-hidden="true" />
+              )}
+            </button>
+            {session && (
+              <button
+                className="button resume-button"
+                type="button"
+                onClick={() => {
+                  cancelPlanRequest();
+                  enableTimerSound();
+                  setView("cooking");
+                }}
+              >
+                {isFinished(session)
+                  ? "Посмотреть итог готовки"
+                  : "Продолжить готовку"}
+              </button>
+            )}
+          </aside>
+        </div>
+      </main>
+    </>
+  );
+}

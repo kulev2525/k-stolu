@@ -1,0 +1,208 @@
+/* Тарелка: наполняется при выборе блюд, парит в итоге готовки */
+
+.dinner-plate {
+  flex: none;
+  overflow: visible;
+}
+
+.dinner-plate circle {
+  fill: none;
+}
+
+.plate-rim {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  opacity: 0.55;
+}
+
+.plate-well {
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: 0.35;
+}
+
+.dinner-plate .plate-portion {
+  stroke: var(--dish-light);
+  stroke-width: 36;
+  stroke-dasharray: 0.96 3;
+  animation: portion-in 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes portion-in {
+  from {
+    stroke-dasharray: 0 3;
+  }
+}
+
+.catalog-plate {
+  width: 148px;
+  margin-block: -14px;
+  color: #d5d9be;
+}
+
+.dock-plate {
+  display: none;
+  width: 32px;
+  color: var(--accent);
+}
+
+.dock-plate .plate-portion {
+  stroke: var(--dish-color);
+}
+
+.complete-plate {
+  width: 132px;
+  color: #d5d9be;
+}
+
+.plate-check {
+  fill: none;
+  stroke: var(--accent-dark);
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  animation: check-draw 0.45s 0.45s ease-out backwards;
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+.plate-steam {
+  fill: none;
+  stroke: #f4f2df;
+  stroke-width: 3;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: steam 2.2s ease-in-out 3;
+}
+
+.plate-steam.is-second {
+  animation-delay: 0.35s;
+}
+
+.plate-steam.is-third {
+  animation-delay: 0.7s;
+}
+
+@keyframes steam {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  40% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-14px);
+  }
+}
+
+/* Ободок-таймер на экране «Сейчас» */
+
+.countdown {
+  position: relative;
+  width: 184px;
+  aspect-ratio: 1;
+  margin: 20px auto 4px;
+}
+
+.countdown svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.countdown circle {
+  fill: none;
+  stroke-width: 7;
+}
+
+.countdown .countdown-track {
+  stroke: #ffffff26;
+}
+
+.countdown .countdown-left {
+  stroke: var(--dish-light);
+  stroke-dasharray: 1.01 1;
+  transition: stroke-dashoffset 0.3s linear;
+}
+
+.countdown-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4px;
+  color: #dfebdf;
+  font-size: 14px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.countdown-text > span:last-child {
+  max-width: 12ch;
+}
+
+.countdown [role="timer"] {
+  color: white;
+  font-size: 46px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown [role="timer"].is-long {
+  font-size: 30px;
+}
+
+.countdown.is-expired .countdown-left {
+  stroke: var(--attention);
+  animation: ring-pulse 0.9s ease-in-out 5;
+}
+
+.countdown.is-expired [role="timer"] {
+  color: var(--attention);
+}
+
+@keyframes ring-pulse {
+  50% {
+    stroke-width: 12;
+  }
+}
+
+@media (min-width: 761px) {
+  .countdown {
+    width: 220px;
+    margin: 24px 0 8px;
+  }
+
+  .countdown [role="timer"] {
+    font-size: 58px;
+  }
+
+  .countdown [role="timer"].is-long {
+    font-size: 38px;
+  }
+}
+
+@media (max-width: 760px) {
+  .catalog-plate {
+    width: 88px;
+    margin-block: 0;
+  }
+
+  .dock-plate {
+    display: block;
+  }
+
+  .complete-plate {
+    width: 108px;
+  }
+}

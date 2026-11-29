@@ -4,16 +4,19 @@
 
 В `.github/workflows/quality.yml` настроены:
 
-- Prettier: оформление Markdown, YAML, JSON и будущих файлов интерфейса;
+- Prettier: оформление Markdown, YAML, JSON и файлов интерфейса;
 - Ruff: статический анализ Python и проверка форматирования;
+- pytest: каталог, ограничение оборудования, допустимость плана и пересчёт по состоянию готовки;
+- ESLint: статический анализ интерфейса;
+- TypeScript и Vite: проверка типов и сборка интерфейса;
 - `git diff --check`: ошибки пробелов в отслеживаемых файлах.
 
 Проверки запускаются на push и pull request. Их также можно запустить вручную во вкладке [Actions](https://github.com/kulev2525/k-stolu/actions).
 
 ## Подключить вместе с кодом
 
-- Backend: pytest, Hypothesis, проверка повреждённых планов, циклов и ресурсов; аудит зависимостей pip-audit.
-- Frontend: ESLint, `tsc --noEmit`, Vitest/Testing Library; `npm audit` после фиксации зависимостей.
+- Backend: проверки свойств планировщика через Hypothesis и аудит зависимостей pip-audit.
+- Frontend: Vitest/Testing Library; `npm audit` при обновлении зависимостей.
 - Перед демо: сквозной сценарий в Playwright, включая ширину 360 px и восстановление сессии.
 
 ## Ревью второго участника
