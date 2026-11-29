@@ -1,0 +1,430 @@
+- id: buckwheat
+  name: Гречка с маслом
+  ingredients:
+    - Гречневая крупа, 150 г
+    - Вода, 300 мл
+    - Сливочное масло, 15 г
+    - Соль по вкусу
+  steps:
+    - id: rinse
+      name: Промыть гречку и переложить в кастрюлю
+      duration_seconds: 120
+      active: true
+      equipment: { pot: 1 }
+    - id: boil
+      name: Добавить воду и соль, довести до кипения
+      duration_seconds: 300
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [rinse]
+    - id: simmer
+      name: Варить под крышкой на слабом огне до впитывания воды
+      duration_seconds: 900
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [boil]
+    - id: finish
+      name: Снять с огня, добавить масло и перемешать
+      duration_seconds: 60
+      active: true
+      equipment: { pot: 1 }
+      depends_on: [simmer]
+
+- id: fried-zucchini
+  name: Жареные кабачки
+  ingredients:
+    - Кабачок, 300 г
+    - Растительное масло, 1 ст. л.
+    - Соль по вкусу
+  steps:
+    - id: slice
+      name: Нарезать кабачок кружками толщиной около 5 мм
+      duration_seconds: 180
+      active: true
+    - id: fry
+      name: Разогреть масло и обжарить кабачки с обеих сторон до золотистой корочки
+      duration_seconds: 480
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [slice]
+    - id: season
+      name: Переложить кабачки на тарелку и посолить
+      duration_seconds: 60
+      active: true
+      depends_on: [fry]
+
+- id: roasted-potatoes
+  name: Запечённый картофель
+  ingredients:
+    - Картофель, 500 г
+    - Растительное масло, 1 ст. л.
+    - Соль по вкусу
+  steps:
+    - id: turn-on-oven
+      name: Включить духовку на 200 °C
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+    - id: preheat
+      name: Дождаться разогрева духовки
+      duration_seconds: 600
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [turn-on-oven]
+    - id: prepare
+      name: Вымыть картофель, нарезать дольками, смешать с маслом и солью
+      duration_seconds: 360
+      active: true
+    - id: load-oven
+      name: Разложить дольки на противне в один слой и поставить в духовку
+      duration_seconds: 120
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [preheat, prepare]
+    - id: roast
+      name: Запекать картофель до мягкости
+      duration_seconds: 1800
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [load-oven]
+    - id: finish
+      name: Проверить мягкость картофеля вилкой, вынуть противень и выключить духовку
+      duration_seconds: 60
+      active: true
+      equipment: { oven: 1 }
+      depends_on: [roast]
+
+- id: lemon-chicken
+  name: Куриная грудка с лимоном и тимьяном
+  source_url: https://www.bbcgoodfood.com/recipes/baked-chicken-lemon
+  ingredients:
+    - Куриная грудка без кости, 4 шт.
+    - Лимон, 1 шт.
+    - Тимьян, 2–4 веточки
+    - Оливковое масло, 2–3 ст. л.
+    - Соль и перец по вкусу
+  steps:
+    - id: turn-on-oven
+      name: Включить духовку на 200 °C в режиме верхнего и нижнего нагрева
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+    - id: preheat
+      name: Дождаться, пока духовка разогреется до 200 °C
+      duration_seconds: 600
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [turn-on-oven]
+    - id: season
+      name: Выложить грудки на ломтики половины лимона в смазанной форме, добавить масло, приправы, сок второй половины и тимьян. Вымыть руки и посуду после сырой курицы.
+      duration_seconds: 360
+      active: true
+    - id: load-oven
+      name: Поставить форму в разогретую духовку
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [preheat, season]
+    - id: bake
+      name: Запекать грудки при 200 °C до проверки термометром
+      duration_seconds: 1500
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [load-oven]
+    - id: check-temperature
+      name: Измерить температуру в самой толстой части каждой грудки. Вынуть курицу, когда температура достигнет 74 °C. Если она ниже, продолжить запекание и проверить снова.
+      duration_seconds: 60
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [bake]
+    - id: rest
+      name: Дать готовой курице отдохнуть 5 минут перед подачей
+      duration_seconds: 300
+      active: false
+      depends_on: [check-temperature]
+
+- id: cheese-omelette
+  name: Омлет с сыром
+  source_url: https://www.bbcgoodfood.com/recipes/basic-omelette
+  ingredients:
+    - Яйца, 3 шт.
+    - Твёрдый сыр, 30 г
+    - Подсолнечное масло, 1 ч. л.
+    - Сливочное масло, 1 ч. л.
+    - Соль и перец по вкусу
+  steps:
+    - id: mix-eggs
+      name: Взбить яйца вилкой с солью и перцем, натереть сыр
+      duration_seconds: 180
+      active: true
+    - id: heat-pan
+      name: Разогреть в сковороде оба масла на огне чуть ниже среднего
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [mix-eggs]
+    - id: cook-eggs
+      name: Вылить яйца. Лопаткой сдвигать схватившиеся края к центру, чтобы жидкая смесь заполняла свободное место. Готовить до 71 °C в центре.
+      duration_seconds: 180
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [heat-pan]
+    - id: fold
+      name: Посыпать сыром, сложить омлет пополам и переложить на тарелку
+      duration_seconds: 60
+      active: true
+      equipment: { pan: 1 }
+      depends_on: [cook-eggs]
+
+- id: red-lentil-soup
+  name: Суп из красной чечевицы с морковью
+  source_url: https://www.bbcgoodfood.com/recipes/red-lentil-carrot-soup
+  ingredients:
+    - Красная чечевица, 85 г
+    - Репчатый лук, 1 шт.
+    - Морковь, 2 шт.
+    - Чеснок, 3 зубчика
+    - Оливковое масло, 2 ч. л.
+    - Вода, 1 л
+    - Кубик овощного бульона, 1 шт.
+    - Петрушка, 2 ст. л. в нарезанном виде
+  steps:
+    - id: prepare
+      name: Нарезать лук, морковь, чеснок и петрушку, промыть чечевицу
+      duration_seconds: 420
+      active: true
+    - id: saute-onion
+      name: Прогреть масло в кастрюле и обжарить лук около двух минут
+      duration_seconds: 150
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [prepare]
+    - id: add-vegetables
+      name: Добавить морковь и чеснок, прогреть, затем влить воду и добавить чечевицу с бульонным кубиком
+      duration_seconds: 120
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [saute-onion]
+    - id: bring-to-boil
+      name: Дождаться закипания супа
+      duration_seconds: 360
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [add-vegetables]
+    - id: simmer
+      name: Убавить нагрев и варить под крышкой до мягкости чечевицы
+      duration_seconds: 900
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [bring-to-boil]
+    - id: serve
+      name: Снять кастрюлю с конфорки, добавить петрушку и разлить суп по тарелкам
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [simmer]
+
+- id: spaghetti-garlic-oil
+  name: Спагетти с чесноком и оливковым маслом
+  source_url: https://www.bbcgoodfood.com/recipes/spaghetti-aglio-e-olio
+  ingredients:
+    - Спагетти, 200 г
+    - Оливковое масло, 3 ст. л.
+    - Чеснок, 3–4 зубчика
+    - Красный перец чили, ½ небольшого стручка по желанию
+    - Петрушка, небольшая горсть
+    - Вода и соль для варки
+  steps:
+    - id: heat-water
+      name: Поставить кастрюлю с подсоленной водой на плиту
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+    - id: wait-for-boil
+      name: Дождаться, пока вода закипит
+      duration_seconds: 480
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [heat-water]
+    - id: chop
+      name: Нарезать чеснок, петрушку и чили, если используете его
+      duration_seconds: 180
+      active: true
+    - id: add-pasta
+      name: Опустить спагетти в кипящую воду и перемешать
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [wait-for-boil]
+    - id: cook-pasta
+      name: Варить до упругости, сверяясь со временем на упаковке
+      duration_seconds: 600
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [add-pasta]
+    - id: drain
+      name: Отлить немного воды от варки в чашку и слить спагетти
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [cook-pasta]
+    - id: cook-garlic
+      name: Нагреть масло в сковороде и примерно минуту прогревать чеснок с чили до лёгкой золотистости
+      duration_seconds: 120
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [chop, drain]
+    - id: toss
+      name: Перемешать спагетти с чесночным маслом, петрушкой и небольшим количеством воды от варки
+      duration_seconds: 60
+      active: true
+      equipment: { pan: 1 }
+      depends_on: [cook-garlic]
+
+- id: greek-salad
+  name: Греческий салат с фетой
+  source_url: https://www.bbcgoodfood.com/recipes/greek-salad
+  ingredients:
+    - Помидоры, 4 шт.
+    - Огурец, 1 шт.
+    - Красный лук, ½ шт.
+    - Оливки каламата, 16 шт.
+    - Фета, 85 г
+    - Сушёный орегано, 1 ч. л.
+    - Оливковое масло, 4 ст. л.
+    - Соль и перец по вкусу
+  steps:
+    - id: chop-vegetables
+      name: Нарезать помидоры и огурец крупно, красный лук тонкими полукольцами
+      duration_seconds: 480
+      active: true
+    - id: add-toppings
+      name: Переложить овощи в миску, добавить оливки, фету кусочками и орегано
+      duration_seconds: 120
+      active: true
+      depends_on: [chop-vegetables]
+    - id: dress
+      name: Заправить маслом, приправить по вкусу и подать
+      duration_seconds: 60
+      active: true
+      depends_on: [add-toppings]
+
+- id: roasted-broccoli
+  name: Запечённая брокколи с лимоном
+  source_url: https://www.bbcgoodfood.com/recipes/roasted-broccoli
+  ingredients:
+    - Брокколи, 400 г
+    - Оливковое масло, 2 ст. л.
+    - Лимонный сок, по вкусу
+    - Соль и перец по вкусу
+  steps:
+    - id: turn-on-oven
+      name: Включить духовку на 180 °C в режиме верхнего и нижнего нагрева
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+    - id: preheat
+      name: Дождаться, пока духовка разогреется до 180 °C
+      duration_seconds: 600
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [turn-on-oven]
+    - id: prepare
+      name: Разделить брокколи на соцветия, нарезать стебель, обсушить и перемешать с маслом, солью и перцем
+      duration_seconds: 300
+      active: true
+    - id: load-oven
+      name: Разложить брокколи на противне одним слоем и поставить в духовку
+      duration_seconds: 60
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [preheat, prepare]
+    - id: roast-first-half
+      name: Запекать брокколи до середины времени приготовления
+      duration_seconds: 780
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [load-oven]
+    - id: toss
+      name: Перемешать кусочки на противне и вернуть его в духовку
+      duration_seconds: 45
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [roast-first-half]
+    - id: roast-second-half
+      name: Допечь до мягкости и лёгкого подрумянивания краёв
+      duration_seconds: 780
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [toss]
+    - id: serve
+      name: Вынуть противень, сбрызнуть брокколи лимонным соком и подать
+      duration_seconds: 60
+      active: true
+      equipment: { oven: 1 }
+      depends_on: [roast-second-half]
+
+- id: lemon-dill-green-beans
+  name: Стручковая фасоль с лимоном и укропом
+  source_url: https://extension.usu.edu/fscreate/files/handoutFFruitsLemonsHandout.pdf
+  ingredients:
+    - Свежая стручковая фасоль, 2 стакана
+    - Свежий укроп, 1 ст. л. в нарезанном виде
+    - Репчатый лук, 1 ст. л. в нарезанном виде
+    - Лимонный сок, 1 ст. л.
+    - Дижонская горчица, 1 ч. л.
+    - Оливковое масло, 1 ч. л.
+    - Соль и чёрный перец, по ¼ ч. л.
+  steps:
+    - id: heat-water
+      name: Поставить кастрюлю с водой на плиту
+      duration_seconds: 45
+      active: true
+      equipment: { burner: 1, pot: 1 }
+    - id: wait-for-boil
+      name: Дождаться, пока вода закипит
+      duration_seconds: 360
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [heat-water]
+    - id: trim-beans
+      name: Вымыть фасоль и срезать кончики стручков
+      duration_seconds: 180
+      active: true
+    - id: add-beans
+      name: Опустить фасоль в кипящую воду
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [wait-for-boil, trim-beans]
+    - id: cook-beans
+      name: Варить фасоль, пока она не станет мягкой, но ещё слегка хрустящей
+      duration_seconds: 360
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [add-beans]
+    - id: mix-dressing
+      name: Измельчить укроп и лук, смешать с лимонным соком, горчицей, маслом, солью и перцем
+      duration_seconds: 180
+      active: true
+    - id: serve
+      name: Слить воду с фасоли и перемешать горячие стручки с заправкой
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [cook-beans, mix-dressing]
