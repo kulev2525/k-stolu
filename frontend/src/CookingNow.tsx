@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, ChevronDown } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { dishLabel, nextStep, plannedStart } from "./cookingSession";
@@ -6,8 +6,8 @@ import type { CookingAction, CookingSession } from "./cookingSession";
 import { CountdownRing } from "./Plate";
 import { stepKey } from "./plans";
 import type { PlannedStep } from "./plans";
-import { clockText, dayAndTime, elapsedClock } from "./timeText";
-import { enableTimerSound, signalTimer } from "./timerSound";
+import { clockText, dayAndTime, durationText, elapsedClock } from "./timeText";
+import { enableTimerSound, signalCook, vibrate } from "./timerSound";
 import { KeepScreenOn } from "./KeepScreenOn";
 
 function secondsUntil(timestamp: number, now: number) {
@@ -22,6 +22,15 @@ function DishTag({ dish }: { dish: ReturnType<typeof dishLabel> }) {
   return <span className={`cook-dish-tag ${dish.tone}`}>{dish.name}</span>;
 }
 
+function StepDuration({ step }: { step: PlannedStep }) {
+  return (
+    <p className="cook-duration">
+      {step.active ? "Займёт" : "Готовится само"}{" "}
+      <strong>{durationText(step.duration_seconds)}</strong>
+    </p>
+  );
+}
+
 function StepTemperature({ step }: { step: PlannedStep }) {
   if (step.temperature_celsius === null) return null;
   return (
@@ -33,10 +42,12 @@ function StepStartTime({
   at,
   now,
   canStart,
+  countdown = true,
 }: {
   at: number;
   now: number;
   canStart: boolean;
+  countdown?: boolean;
 }) {
   if (at <= now) {
     return canStart ? null : (
@@ -53,9 +64,11 @@ function StepStartTime({
         {canStart ? "Начать" : "По плану"}{" "}
         <time dateTime={new Date(at).toISOString()}>{when}</time>
       </span>
-      <span role="timer" aria-label="До начала по плану">
-        · через {elapsedClock(secondsUntil(at, now))}
-      </span>
+      {countdown && (
+        <span role="timer" aria-label="До начала по плану">
+          · через {elapsedClock(secondsUntil(at, now))}
+        </span>
+      )}
     </p>
   );
 }
@@ -65,7 +78,10 @@ type Act = (
   action: CookingAction,
 ) => void;
 
+const maximumExtension = 60;
+
 function ExtendTimer({ step, onAction }: { step: PlannedStep; onAction: Act }) {
+  const [custom, setCustom] = useState(1);
   return (
     <div className="cook-extend">
       {([2, 5] as const).map((minutes) => (
@@ -81,6 +97,41 @@ function ExtendTimer({ step, onAction }: { step: PlannedStep; onAction: Act }) {
           +{minutes} мин
         </button>
       ))}
+      <div className="cook-custom" role="group" aria-label="Другое время">
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="На минуту меньше"
+          disabled={custom <= 1}
+          onClick={() => setCustom(custom - 1)}
+        >
+          <Minus size={18} aria-hidden="true" />
+        </button>
+        <output aria-live="polite">{custom} мин</output>
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="На минуту больше"
+          disabled={custom >= maximumExtension}
+          onClick={() => setCustom(custom + 1)}
+        >
+          <Plus size={18} aria-hidden="true" />
+        </button>
+        <button
+          className="button"
+          type="button"
+          onKeyDown={blockRepeat}
+          onClick={(event) =>
+            onAction(event, {
+              type: "extend",
+              key: stepKey(step),
+              minutes: custom,
+            })
+          }
+        >
+          Добавить
+        </button>
+      </div>
     </div>
   );
 }
@@ -103,6 +154,7 @@ export function CookingNow({
   const title = useRef<HTMLHeadingElement>(null);
   const lastAction = useRef(-Infinity);
   const sounded = useRef(new Map<string, string>());
+  const announced = useRef(new Map<string, "waiting" | "soon" | "now">());
   const [now, setNow] = useState(Date.now);
   const { plan, timers } = session;
 
@@ -125,7 +177,7 @@ export function CookingNow({
         expired = true;
       }
     }
-    if (expired) signalTimer();
+    if (expired) signalCook("timer");
   }, [now, timers]);
 
   const running = plan.steps.filter(
@@ -145,6 +197,26 @@ export function CookingNow({
   const next = nextStep(session);
   const scheduledAt = next ? plannedStart(session, next) : Infinity;
   const nextAt = next?.can_start && !session.needsPlan ? scheduledAt : Infinity;
+  const nextKey = next ? stepKey(next) : "";
+  const busy = active !== undefined;
+
+  // Сигнал о шаге нужен, только если человек его ждал. Начатое сразу не дублируем.
+  useEffect(() => {
+    if (!nextKey || busy || !Number.isFinite(nextAt)) return;
+    const left = nextAt - now;
+    const stage = announced.current.get(nextKey);
+    if (left > 60_000) announced.current.set(nextKey, "waiting");
+    else if (left > 0 && stage === undefined)
+      announced.current.set(nextKey, "soon");
+    else if (left > 0 && stage === "waiting") {
+      announced.current.set(nextKey, "soon");
+      signalCook("soon");
+    } else if (left <= 0 && stage !== undefined && stage !== "now") {
+      announced.current.set(nextKey, "now");
+      signalCook("now");
+    }
+  }, [nextKey, nextAt, now, busy]);
+
   const current =
     due ?? active ?? (next && nextAt < deadline ? next : soonest) ?? next;
   if (!current) return null;
@@ -166,14 +238,27 @@ export function CookingNow({
     : cookingItself
       ? "Дождитесь таймера"
       : expired && !current.active
-        ? "Проверьте готовность блюда"
+        ? "Проверьте готовность"
         : current.name;
-  const nextDish =
-    next && next !== current ? dishLabel(plan, next.recipe_id) : undefined;
+  // Если дальше шаг идёт сам, показываем и ближайшее действие человека.
+  const ownAction =
+    next && !next.active
+      ? plan.steps.find((step) => step.active && !timers[stepKey(step)])
+      : undefined;
+  const upcoming = [next, ownAction].filter(
+    (step): step is PlannedStep => step !== undefined && step !== current,
+  );
   const others = byDeadline.filter((step) => step !== current);
   const confirms = Object.values(timers).filter(
     (timer) => timer.completedAt,
   ).length;
+  // Кольцо ожидания отсчитывает время от последней отметки до начала шага.
+  const waitingSince = Math.max(
+    Date.parse(session.startedAt),
+    ...Object.values(timers).map((timer) =>
+      Date.parse(timer.completedAt ?? timer.startedAt),
+    ),
+  );
   const servingTime =
     Date.parse(session.startedAt) + plan.duration_seconds * 1000;
 
@@ -182,6 +267,7 @@ export function CookingNow({
     if (event.detail > 1 || eventTime - lastAction.current < 400) return;
     lastAction.current = eventTime;
     enableTimerSound();
+    vibrate(20);
     const actual = Date.now();
     setNow(actual);
     onAction(action, actual);
@@ -226,12 +312,24 @@ export function CookingNow({
               <p className="cook-instruction">{current.name}</p>
             )
           )}
+          {!timer && <StepDuration step={current} />}
           <StepTemperature step={current} />
           {waitingForStep && !session.needsPlan && next && (
             <StepStartTime
               at={scheduledAt}
               now={now}
               canStart={next.can_start}
+              countdown={!Number.isFinite(nextAt)}
+            />
+          )}
+          {waitingForStep && Number.isFinite(nextAt) && (
+            <CountdownRing
+              key={`wait ${currentKey}`}
+              seconds={secondsUntil(nextAt, now)}
+              total={(nextAt - waitingSince) / 1000}
+              label="до начала шага"
+              tone={dish.tone}
+              expired={false}
             />
           )}
           {timer && timer.endsAt !== timer.startedAt && (
@@ -310,7 +408,7 @@ export function CookingNow({
           )}
         </section>
 
-        {(others.length > 0 || nextDish) && (
+        {(others.length > 0 || upcoming.length > 0) && (
           <div className="cook-sidebar">
             {others.map((step) => {
               const key = stepKey(step);
@@ -339,6 +437,7 @@ export function CookingNow({
                       <strong>
                         <DishTag dish={backgroundDish} />
                       </strong>
+                      <span className="cook-background-step">{step.name}</span>
                     </span>
                     <span
                       className="cook-remaining"
@@ -353,7 +452,6 @@ export function CookingNow({
                     </span>
                   </summary>
                   <div className="cook-background-body">
-                    <p>{step.name}</p>
                     <StepTemperature step={step} />
                     <button
                       className="button"
@@ -368,34 +466,49 @@ export function CookingNow({
                 </details>
               );
             })}
-            {next && nextDish && (
-              <section className="cook-next" aria-labelledby="next-step">
-                <h2 id="next-step">
-                  Дальше <DishTag dish={nextDish} />
-                </h2>
-                <p>{next.name}</p>
-                <StepTemperature step={next} />
-                {!session.needsPlan && (
-                  <StepStartTime
-                    at={scheduledAt}
-                    now={now}
-                    canStart={next.can_start}
-                  />
-                )}
-                {nextAt <= now && (
-                  <button
-                    className="button cook-start"
-                    type="button"
-                    onKeyDown={blockRepeat}
-                    onClick={(event) =>
-                      act(event, { type: "start", key: stepKey(next) })
-                    }
-                  >
-                    Начать шаг
-                  </button>
-                )}
-              </section>
-            )}
+            {upcoming.map((step) => {
+              const key = stepKey(step);
+              const alongside =
+                step === ownAction &&
+                next !== undefined &&
+                step.start_seconds < next.start_seconds + next.duration_seconds;
+              return (
+                <section
+                  className="cook-next"
+                  aria-labelledby={`next-${step.recipe_id}-${step.id}`}
+                  key={key}
+                >
+                  <h2 id={`next-${step.recipe_id}-${step.id}`}>
+                    {step === next
+                      ? "Дальше"
+                      : alongside
+                        ? "В это время"
+                        : "Затем"}{" "}
+                    <DishTag dish={dishLabel(plan, step.recipe_id)} />
+                  </h2>
+                  <p>{step.name}</p>
+                  <StepDuration step={step} />
+                  <StepTemperature step={step} />
+                  {!session.needsPlan && (
+                    <StepStartTime
+                      at={plannedStart(session, step)}
+                      now={now}
+                      canStart={step.can_start}
+                    />
+                  )}
+                  {step === next && nextAt <= now && (
+                    <button
+                      className="button cook-start"
+                      type="button"
+                      onKeyDown={blockRepeat}
+                      onClick={(event) => act(event, { type: "start", key })}
+                    >
+                      Начать шаг
+                    </button>
+                  )}
+                </section>
+              );
+            })}
           </div>
         )}
       </div>

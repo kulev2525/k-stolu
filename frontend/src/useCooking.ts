@@ -66,7 +66,13 @@ export function useCooking() {
         };
         const shouldAdvance = advance.current === session;
         advance.current = null;
-        commit(shouldAdvance ? startDueStep(updated, Date.now()) : updated);
+        const started = shouldAdvance
+          ? startDueStep(updated, Date.now())
+          : updated;
+        // Рядом может быть ещё один шаг, который пора начать: разогрев духовки
+        // и нарезка. Он запустится после пересчёта с учётом занятых ресурсов.
+        if (started !== updated) advance.current = started;
+        commit(started);
       },
       (error: unknown) => {
         if (signal.aborted || live.current !== session) return;
@@ -88,8 +94,7 @@ export function useCooking() {
     if (!current) return;
     const next = updateCooking(current, action, now);
     if (next === current) return;
-    advance.current =
-      action.type === "complete" && next.needsPlan ? next : null;
+    advance.current = action.type !== "extend" && next.needsPlan ? next : null;
     commit(next);
   }
 
@@ -98,8 +103,9 @@ export function useCooking() {
     kitchen: KitchenProfile,
     targetServingAt?: string,
   ) {
-    advance.current = null;
-    commit(newCooking(plan, kitchen, Date.now(), targetServingAt));
+    const next = newCooking(plan, kitchen, Date.now(), targetServingAt);
+    advance.current = next.needsPlan ? next : null;
+    commit(next);
   }
 
   function leave() {

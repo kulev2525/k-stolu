@@ -1,8 +1,5 @@
-from io import BytesIO
-from urllib.error import URLError
-
-from backend import main
-from backend.main import app
+import pytest
+from backend.main import CATALOG, app, validate_catalog
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
@@ -12,7 +9,7 @@ def names(response):
     return [{"id": item["id"], "name": item["name"]} for item in response.json()]
 
 
-def test_lists_all_ten_recipes():
+def test_lists_all_recipes():
     response = client.get("/api/recipes")
 
     assert response.status_code == 200
@@ -27,6 +24,7 @@ def test_lists_all_ten_recipes():
         {"id": "greek-salad", "name": "Греческий салат с фетой"},
         {"id": "roasted-broccoli", "name": "Запечённая брокколи с лимоном"},
         {"id": "lemon-dill-green-beans", "name": "Стручковая фасоль с лимоном и укропом"},
+        {"id": "boiled-dumplings", "name": "Пельмени варёные"},
     ]
 
 
@@ -44,50 +42,11 @@ def test_returns_empty_list_when_no_names_match():
     assert response.json() == []
 
 
-def test_reads_configured_supabase_catalog(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321/")
-    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test")
+def test_rejects_repeated_recipes_and_empty_steps_in_catalog():
+    with pytest.raises(ValueError, match="повторяются"):
+        validate_catalog((CATALOG[0], CATALOG[0]))
 
-    def fetch(request, *, timeout):
-        assert request.full_url == (
-            "http://127.0.0.1:54321/rest/v1/recipe_catalog"
-            "?select=id,name,ingredients,steps&order=id.asc"
-        )
-        assert request.get_header("Apikey") == "sb_publishable_test"
-        assert timeout > 0
-        payload = """[
-          {"id":"baked-apple","name":"Печёное яблоко","ingredients":["Яблоко"],"steps":[
-            {"id":"bake","name":"Запечь","duration_seconds":125,"active":false,
-             "temperature_celsius":180,"equipment":{"oven":1},"depends_on":[]}
-          ]}
-        ]"""
-        return BytesIO(payload.encode())
-
-    monkeypatch.setattr(main, "urlopen", fetch)
-    response = client.get("/api/recipes", params={"q": "ЯБЛОКО"})
-
-    assert response.status_code == 200
-    assert response.json() == [
-        {
-            "id": "baked-apple",
-            "name": "Печёное яблоко",
-            "total_minutes": 3,
-            "active_minutes": 0,
-            "equipment": ["oven"],
-            "ingredients": ["Яблоко"],
-        }
-    ]
-
-
-def test_unavailable_supabase_returns_503(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
-    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test")
-
-    def fetch(request, *, timeout):
-        raise URLError("Connection refused")
-
-    monkeypatch.setattr(main, "urlopen", fetch)
-    response = client.get("/api/recipes")
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Каталог временно недоступен."}
+    step = CATALOG[0].steps[0].model_copy(update={"duration_seconds": 0})
+    recipe = CATALOG[0].model_copy(update={"steps": [step]})
+    with pytest.raises(ValueError, match="больше нуля"):
+        validate_catalog((recipe,))

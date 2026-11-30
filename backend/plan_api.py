@@ -50,6 +50,19 @@ class Instructions(BaseModel):
     serve: Instruction
 
 
+TURN_ON_OVEN_SECONDS = 30
+LOAD_OVEN_SECONDS = 60
+StageMinutes = Annotated[int, Field(strict=True, ge=0, le=MAX_STEP_SECONDS // 60)]
+
+
+class Stages(BaseModel):
+    preheat_minutes: StageMinutes = 0
+    prep_minutes: StageMinutes
+    cook_minutes: int = Field(strict=True, ge=1, le=MAX_STEP_SECONDS // 60)
+    cook_active: bool = Field(strict=True)
+    serve_minutes: StageMinutes
+
+
 class CustomDish(BaseModel):
     type: Literal["custom"]
     id: Identifier
@@ -59,6 +72,7 @@ class CustomDish(BaseModel):
     equipment: list[Equipment] = Field(max_length=4)
     temperature_celsius: Temperature | None = None
     instructions: Instructions
+    stages: Stages | None = None
 
     @model_validator(mode="after")
     def check_times(self):
@@ -66,9 +80,84 @@ class CustomDish(BaseModel):
             raise ValueError("Время работы руками должно укладываться в общее время.")
         if self.temperature_celsius is not None and "oven" not in self.equipment:
             raise ValueError("Температуру можно указать для блюда в духовке.")
+        if self.stages and self.stages.preheat_minutes and "oven" not in self.equipment:
+            raise ValueError("Разогрев можно указать для блюда в духовке.")
         return self
 
+    def staged_recipe(self, stages: Stages) -> Recipe:
+        steps: list[Step] = []
+        before_cook: list[str] = []
+        if stages.preheat_minutes:
+            degrees = f" на {self.temperature_celsius} °C" if self.temperature_celsius else ""
+            oven = {"temperature_celsius": self.temperature_celsius, "equipment": {"oven": 1}}
+            steps += [
+                Step(
+                    id="turn-on-oven",
+                    name=f"Включить духовку{degrees}",
+                    duration_seconds=TURN_ON_OVEN_SECONDS,
+                    active=True,
+                    **oven,
+                ),
+                Step(
+                    id="preheat",
+                    name="Дождаться разогрева духовки",
+                    duration_seconds=stages.preheat_minutes * 60,
+                    active=False,
+                    depends_on=["turn-on-oven"],
+                    **oven,
+                ),
+            ]
+            before_cook.append("preheat")
+        if stages.prep_minutes:
+            steps.append(
+                Step(
+                    id="prep",
+                    name=self.instructions.prep,
+                    duration_seconds=stages.prep_minutes * 60,
+                    active=True,
+                )
+            )
+            before_cook.append("prep")
+        if stages.preheat_minutes and not stages.cook_active:
+            # Готовка без участия человека начинается, когда блюдо уже в духовке.
+            steps.append(
+                Step(
+                    id="load",
+                    name="Поставить блюдо в разогретую духовку",
+                    duration_seconds=LOAD_OVEN_SECONDS,
+                    active=True,
+                    depends_on=before_cook,
+                    **oven,
+                )
+            )
+            before_cook = ["load"]
+        steps.append(
+            Step(
+                id="cook",
+                name=self.instructions.cook,
+                duration_seconds=stages.cook_minutes * 60,
+                active=stages.cook_active,
+                temperature_celsius=self.temperature_celsius,
+                equipment=dict.fromkeys(self.equipment, 1),
+                depends_on=before_cook,
+            )
+        )
+        if stages.serve_minutes:
+            steps.append(
+                Step(
+                    id="serve",
+                    name=self.instructions.serve,
+                    duration_seconds=stages.serve_minutes * 60,
+                    active=True,
+                    depends_on=["cook"],
+                )
+            )
+        return Recipe(id=self.id, name=self.name, steps=steps)
+
     def to_recipe(self) -> Recipe:
+        if self.stages:
+            return self.staged_recipe(self.stages)
+        # Блюда, сохранённые без этапов, делятся по общему времени и работе руками.
         total = self.total_minutes * 60
         active = self.active_minutes * 60
         cook_active = active == total

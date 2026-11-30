@@ -12,6 +12,7 @@ import {
   loadCustomDishes,
   phases,
   saveCustomDishes,
+  stageMinutes,
 } from "./customDishes";
 import type { CustomDish } from "./customDishes";
 import { DinnerPlate } from "./Plate";
@@ -478,9 +479,23 @@ export function App() {
                                 Своё блюдо · руками {recipe.active_minutes} мин
                               </p>
                               <ol className="custom-phases">
+                                {custom.stages &&
+                                  custom.stages.preheat_minutes > 0 && (
+                                    <li>
+                                      <strong>
+                                        Разогрев духовки,{" "}
+                                        {custom.stages.preheat_minutes}
+                                        {"\u00a0"}мин
+                                      </strong>
+                                    </li>
+                                  )}
                                 {phases.map(({ id, label }) => (
                                   <li key={id}>
-                                    <strong>{label}</strong>
+                                    <strong>
+                                      {label}
+                                      {custom.stages &&
+                                        `, ${stageMinutes(custom.stages, id)}\u00a0мин`}
+                                    </strong>
                                     <span>{custom.instructions[id]}</span>
                                   </li>
                                 ))}

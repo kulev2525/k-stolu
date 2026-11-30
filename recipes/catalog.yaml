@@ -428,3 +428,55 @@
       active: true
       equipment: { burner: 1, pot: 1 }
       depends_on: [cook-beans, mix-dressing]
+
+- id: boiled-dumplings
+  name: Пельмени варёные
+  source_url: https://lifehacker.ru/kak-varit-pelmeni/
+  ingredients:
+    - Замороженные пельмени, 500 г
+    - Вода, 1,5 л
+    - Соль, 1,5 ч. л.
+    - Лавровый лист, 1 шт.
+    - Сливочное масло, 15 г
+  steps:
+    - id: heat-water
+      name: Налить воду в кастрюлю, посолить, добавить лавровый лист и поставить на сильный огонь
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+    - id: wait-for-boil
+      name: Дождаться, пока вода закипит
+      duration_seconds: 480
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [heat-water]
+    - id: add-dumplings
+      name: Опустить пельмени в кипящую воду, не размораживая, и сразу перемешать
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [wait-for-boil]
+    - id: wait-for-float
+      name: Дождаться, пока вода снова закипит и пельмени всплывут
+      duration_seconds: 240
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [add-dumplings]
+    - id: reduce-heat
+      name: Убавить огонь до среднего и перемешать
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [wait-for-float]
+    - id: cook
+      name: Варить 5–7 минут после всплытия, время сверить с упаковкой, изредка помешивать
+      duration_seconds: 420
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [reduce-heat]
+    - id: serve
+      name: Разрезать один пельмень и проверить, что начинка проварена. Выложить пельмени и добавить масло.
+      duration_seconds: 60
+      active: true
+      equipment: { pot: 1 }
+      depends_on: [cook]

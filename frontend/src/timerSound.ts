@@ -10,12 +10,25 @@ export function enableTimerSound() {
   }
 }
 
-export function signalTimer() {
+// timer — вышло время, now — пора начинать шаг, soon — шаг начнётся через минуту
+const vibration = {
+  timer: [300, 120, 300, 120, 300],
+  now: [200, 100, 200],
+  soon: [120],
+};
+
+export function vibrate(pattern: number | number[]) {
+  // В Safari на iPhone вибрации нет, остаются звук и экран.
+  if (typeof navigator.vibrate === "function") navigator.vibrate(pattern);
+}
+
+export function signalCook(kind: keyof typeof vibration) {
+  vibrate(vibration[kind]);
   if (audio?.state !== "running") return;
   const tone = audio.createOscillator();
   const volume = audio.createGain();
   const start = audio.currentTime;
-  tone.frequency.value = 660;
+  tone.frequency.value = kind === "soon" ? 520 : 660;
   volume.gain.setValueAtTime(0.12, start);
   volume.gain.exponentialRampToValueAtTime(0.001, start + 0.4);
   tone.connect(volume).connect(audio.destination);

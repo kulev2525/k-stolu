@@ -1,13 +1,9 @@
 import logging
-from http.client import HTTPException as HTTPClientError
 from math import ceil
-from os import getenv
 from pathlib import Path
-from urllib.request import Request, urlopen
 
 import yaml
-from fastapi import FastAPI, HTTPException
-from fastapi import Request as APIRequest
+from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -15,7 +11,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from .domain.planning import PlanningError, PlanningProblem, Recalculator, Scheduler
 from .domain.recipes import EQUIPMENT_ORDER, Recipe
-from .plan_api import CatalogDish, CreatePlanRequest, PlanResponse, RecalculatePlanRequest
+from .plan_api import CreatePlanRequest, PlanResponse, RecalculatePlanRequest
 
 
 class RecipeSummary(BaseModel):
@@ -67,44 +63,19 @@ def validate_catalog(recipes: tuple[Recipe, ...]) -> tuple[Recipe, ...]:
     return recipes
 
 
-LOCAL_CATALOG = validate_catalog(
+CATALOG = validate_catalog(
     CATALOG_ADAPTER.validate_python(yaml.safe_load(CATALOG_PATH.read_text(encoding="utf-8")))
 )
-RECIPES = tuple(summarize(recipe) for recipe in LOCAL_CATALOG)
+RECIPES = tuple(summarize(recipe) for recipe in CATALOG)
 
 
 app = FastAPI(title="К столу")
 
 
-def catalog_recipes() -> tuple[Recipe, ...]:
-    url = getenv("SUPABASE_URL", "").strip().rstrip("/")
-    key = getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
-    if not url and not key:
-        return LOCAL_CATALOG
-
-    try:
-        if not url or not key:
-            raise ValueError("Incomplete Supabase configuration")
-        request = Request(
-            f"{url}/rest/v1/recipe_catalog?select=id,name,ingredients,steps&order=id.asc",
-            headers={"apikey": key, "Accept": "application/json"},
-        )
-        with urlopen(request, timeout=5) as response:
-            return validate_catalog(CATALOG_ADAPTER.validate_json(response.read()))
-    except (OSError, ValueError, HTTPClientError) as error:
-        logger.warning("Supabase catalog request failed (%s)", type(error).__name__)
-        raise HTTPException(status_code=503, detail="Каталог временно недоступен.") from error
-
-
-def catalog_summaries() -> tuple[RecipeSummary, ...]:
-    recipes = catalog_recipes()
-    return RECIPES if recipes is LOCAL_CATALOG else tuple(summarize(recipe) for recipe in recipes)
-
-
 @app.get("/api/recipes")
 def list_recipes(q: str = "") -> list[RecipeSummary]:
     query = q.casefold()
-    return [recipe for recipe in catalog_summaries() if query in recipe.name.casefold()]
+    return [recipe for recipe in RECIPES if query in recipe.name.casefold()]
 
 
 def plan_error(status: int, code: str, message: str, details: object = None) -> JSONResponse:
@@ -119,7 +90,7 @@ def plan_error(status: int, code: str, message: str, details: object = None) -> 
 
 
 @app.exception_handler(PlanningError)
-async def planning_failure(_: APIRequest, error: PlanningError) -> JSONResponse:
+async def planning_failure(_: Request, error: PlanningError) -> JSONResponse:
     statuses = {"missing_equipment": 409, "recipe_not_found": 404, "invalid_plan": 500}
     status = statuses.get(error.code, 422)
     if status == 500:
@@ -128,7 +99,7 @@ async def planning_failure(_: APIRequest, error: PlanningError) -> JSONResponse:
 
 
 @app.exception_handler(RequestValidationError)
-async def invalid_request(request: APIRequest, error: RequestValidationError):
+async def invalid_request(request: Request, error: RequestValidationError):
     if request.url.path.rstrip("/") not in {"/api/plans", "/api/plans/recalc"}:
         return await request_validation_exception_handler(request, error)
     issue = error.errors()[0]
@@ -140,17 +111,9 @@ async def invalid_request(request: APIRequest, error: RequestValidationError):
     return plan_error(422, "invalid_input", message, {"field": list(issue["loc"])})
 
 
-@app.post("/api/plans", response_model=PlanResponse)
-def create_plan(request: CreatePlanRequest):
-    try:
-        catalog = (
-            catalog_recipes()
-            if any(isinstance(dish, CatalogDish) for dish in request.dishes)
-            else ()
-        )
-    except HTTPException as error:
-        return plan_error(error.status_code, "catalog_unavailable", str(error.detail))
-    problem = PlanningProblem(request.resolve_recipes(catalog), request.kitchen.equipment())
+@app.post("/api/plans")
+def create_plan(request: CreatePlanRequest) -> PlanResponse:
+    problem = PlanningProblem(request.resolve_recipes(CATALOG), request.kitchen.equipment())
     return PlanResponse.from_plan(problem, Scheduler.build(problem))
 
 

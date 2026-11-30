@@ -32,7 +32,7 @@ export type CookingSession = {
 
 export type CookingAction =
   | { type: "complete" | "start"; key: string }
-  | { type: "extend"; key: string; minutes: 2 | 5 };
+  | { type: "extend"; key: string; minutes: number };
 
 const storageKey = "k-stolu:cooking:v1";
 const isoTime = (value: number) => new Date(value).toISOString();
