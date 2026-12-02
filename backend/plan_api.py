@@ -168,29 +168,34 @@ class CustomDish(BaseModel):
             serve = min(60, active // 2)
             prep = active - serve
 
-        return Recipe(
-            id=self.id,
-            name=self.name,
-            steps=[
-                Step(id="prep", name=self.instructions.prep, duration_seconds=prep, active=True),
-                Step(
-                    id="cook",
-                    name=self.instructions.cook,
-                    duration_seconds=total - prep - serve,
-                    active=cook_active,
-                    temperature_celsius=self.temperature_celsius,
-                    equipment=dict.fromkeys(self.equipment, 1),
-                    depends_on=["prep"],
-                ),
+        # Шаги нулевой длины не нужны: их пришлось бы подтверждать без дела.
+        steps: list[Step] = []
+        if prep:
+            steps.append(
+                Step(id="prep", name=self.instructions.prep, duration_seconds=prep, active=True)
+            )
+        steps.append(
+            Step(
+                id="cook",
+                name=self.instructions.cook,
+                duration_seconds=total - prep - serve,
+                active=cook_active,
+                temperature_celsius=self.temperature_celsius,
+                equipment=dict.fromkeys(self.equipment, 1),
+                depends_on=["prep"] if prep else [],
+            )
+        )
+        if serve:
+            steps.append(
                 Step(
                     id="serve",
                     name=self.instructions.serve,
                     duration_seconds=serve,
                     active=True,
                     depends_on=["cook"],
-                ),
-            ],
-        )
+                )
+            )
+        return Recipe(id=self.id, name=self.name, steps=steps)
 
 
 DishChoice = Annotated[CatalogDish | CustomDish, Field(discriminator="type")]

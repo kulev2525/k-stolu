@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from backend.main import app
+from backend.main import MAX_BODY_BYTES, app
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
@@ -111,11 +111,18 @@ def test_expands_saved_custom_dish_and_preserves_total_and_active_time(active):
     )
     assert response.status_code == 200
     steps = response.json()["recipes"][1]["steps"]
-    assert [step["id"] for step in steps] == ["prep", "cook", "serve"]
-    assert [step["depends_on"] for step in steps] == [[], ["prep"], ["cook"]]
+    if active:
+        assert [step["id"] for step in steps] == ["prep", "cook", "serve"]
+        assert [step["depends_on"] for step in steps] == [[], ["prep"], ["cook"]]
+    else:
+        # Без работы руками подготовка и подача не превращаются в пустые шаги.
+        assert [step["id"] for step in steps] == ["cook"]
+        assert steps[0]["depends_on"] == []
+    assert all(step["duration_seconds"] > 0 for step in steps)
     assert sum(step["duration_seconds"] for step in steps) == 1200
     assert sum(step["duration_seconds"] for step in steps if step["active"]) == active * 60
-    assert steps[1]["equipment"] == {"oven": 1}
+    cook = next(step for step in steps if step["id"] == "cook")
+    assert cook["equipment"] == {"oven": 1}
 
 
 def plan_with_stages(stages, equipment=("oven",), **extra):
@@ -428,3 +435,42 @@ def test_rejects_invalid_recipe_snapshots(duration):
 
     assert response.status_code == 422
     assert response.json()["code"] == "invalid_input"
+
+
+def test_rejects_too_long_ingredient_in_recipe_snapshot():
+    plan = make_plan("buckwheat", "fried-zucchini").json()
+    plan["recipes"][0]["ingredients"] = ["г" * 201]
+    at = datetime(2026, 11, 20, 10, tzinfo=UTC).isoformat()
+
+    response = client.post(
+        "/api/plans/recalc",
+        json={
+            "recipes": plan["recipes"],
+            "kitchen": KITCHEN,
+            "started_at": at,
+            "now": at,
+            "progress": [],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_input"
+
+
+def test_rejects_oversized_and_unsized_request_bodies():
+    oversized = client.post(
+        "/api/plans",
+        content=b" " * (MAX_BODY_BYTES + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["code"] == "request_too_large"
+
+    def chunks():
+        yield b"{}"
+
+    unsized = client.post(
+        "/api/plans", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+    assert unsized.status_code == 411
+    assert unsized.json()["code"] == "length_required"

@@ -21,11 +21,11 @@
 
 Используйте UTF-8 и окончания строк LF. Отступы в Python — четыре пробела, в TypeScript, CSS и YAML — два. Именуйте функции Python в `snake_case`, компоненты React — в `PascalCase` (`DinnerPlan.tsx`), хуки — с префиксом `use`. Ruff настроен на длину строки 100 символов и двойные кавычки.
 
-Перед отправкой изменений выполните `python -m ruff check backend`, `python -m ruff format --check backend`, `npm --prefix frontend run lint`, `npx --yes prettier@3.6.2 --check .` и `git diff --check`.
+Перед отправкой изменений выполните `python -m ruff check backend`, `python -m ruff format --check backend`, `python -m pip_audit -r backend/requirements-dev.txt`, `npm --prefix frontend run lint`, `npx --yes prettier@3.6.2 --check .` и `git diff --check`.
 
 ## Тестирование
 
-Запускайте `python -m pytest backend/tests`. Называйте файлы `test_*.py`, функции — `test_*`. Для проверки API используйте `TestClient` из FastAPI. CI проверяет прохождение тестов. Покрывайте ошибки каталога, конкуренцию за оборудование и сохранение завершённых и выполняемых шагов при пересчёте. При изменениях интерфейса пройдите затронутый сценарий и, если применимо, проверьте восстановление сессии.
+Запускайте `python -m pytest backend/tests` и `npm --prefix frontend test`. Называйте файлы `test_*.py`, функции — `test_*`; тесты интерфейса кладите рядом с кодом в `*.test.ts`. Для проверки API используйте `TestClient` из FastAPI. CI проверяет прохождение тестов. Покрывайте ошибки каталога, конкуренцию за оборудование и сохранение завершённых и выполняемых шагов при пересчёте. При изменениях интерфейса пройдите затронутый сценарий и, если применимо, проверьте восстановление сессии.
 
 ## Коммиты и пул-реквесты
 

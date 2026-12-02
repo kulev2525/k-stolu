@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, TypeAdapter
 
 from .domain.planning import PlanningError, PlanningProblem, Recalculator, Scheduler
@@ -71,6 +72,21 @@ RECIPES = tuple(summarize(recipe) for recipe in CATALOG)
 
 app = FastAPI(title="К столу")
 
+# Самый большой допустимый запрос — пересчёт трёх рецептов по 30 шагов — меньше 300 КБ.
+MAX_BODY_BYTES = 1024 * 1024
+BODY_METHODS = {"POST", "PUT", "PATCH"}
+
+
+@app.middleware("http")
+async def limit_body_size(request: Request, call_next):
+    if request.method in BODY_METHODS:
+        length = request.headers.get("content-length")
+        if length is None:
+            return plan_error(411, "length_required", "Запрос должен указывать размер данных.")
+        if not length.isdigit() or int(length) > MAX_BODY_BYTES:
+            return plan_error(413, "request_too_large", "Слишком большой запрос.")
+    return await call_next(request)
+
 
 @app.get("/api/recipes")
 def list_recipes(q: str = "") -> list[RecipeSummary]:
@@ -123,3 +139,21 @@ def recalculate_plan(request: RecalculatePlanRequest) -> PlanResponse:
     progress, now = request.timings_microseconds()
     plan = Recalculator.recalc(problem, progress, now, ticks_per_second=1_000_000)
     return PlanResponse.from_plan(problem, plan)
+
+
+FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+
+
+def mount_frontend(target: FastAPI, directory: Path) -> bool:
+    """Раздать собранный интерфейс с того же адреса, что и API.
+
+    Маршруты /api объявлены раньше и имеют приоритет. Если интерфейс не собран,
+    сервер работает только как API, как при разработке через Vite.
+    """
+    if not (directory / "index.html").is_file():
+        return False
+    target.mount("/", StaticFiles(directory=directory, html=True), name="frontend")
+    return True
+
+
+mount_frontend(app, FRONTEND_DIST)

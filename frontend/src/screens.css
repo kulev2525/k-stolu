@@ -391,6 +391,10 @@
   font-size: 18px;
 }
 
+.cook-next .cook-done {
+  min-height: 52px;
+}
+
 .cook-current .cook-primary:hover:not(:disabled) {
   background: white;
 }
@@ -465,6 +469,12 @@
 .cook-early {
   min-height: 48px;
   color: var(--ink);
+}
+
+/* N3: все кнопки управления готовкой не ниже 48 px */
+.cook-controls .button:not(.cook-primary),
+.cook-background-body .button:not(.cook-primary) {
+  min-height: 48px;
 }
 
 .cook-early {

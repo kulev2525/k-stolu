@@ -9,6 +9,7 @@ Quantity = Annotated[int, Field(strict=True, gt=0, le=2_147_483_647)]
 Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 DishName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Instruction = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+Ingredient = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Temperature = Annotated[int, Field(strict=True, gt=0, le=350)]
 MAX_RECIPE_STEPS = 30
 MAX_STEP_SECONDS = 24 * 60 * 60
@@ -30,7 +31,7 @@ class Step(BaseModel):
 class Recipe(BaseModel):
     id: Identifier
     name: DishName
-    ingredients: list[str] = Field(default_factory=list, max_length=100)
+    ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
     steps: list[Step] = Field(min_length=1, max_length=MAX_RECIPE_STEPS)
 
     @model_validator(mode="after")
