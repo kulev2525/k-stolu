@@ -78,6 +78,8 @@ class CustomDish(BaseModel):
     def check_times(self):
         if self.active_minutes > self.total_minutes:
             raise ValueError("Время работы руками должно укладываться в общее время.")
+        if "oven" in self.equipment and self.temperature_celsius is None:
+            raise ValueError("Укажите температуру духовки для блюда.")
         if self.temperature_celsius is not None and "oven" not in self.equipment:
             raise ValueError("Температуру можно указать для блюда в духовке.")
         if self.stages and self.stages.preheat_minutes and "oven" not in self.equipment:
@@ -88,12 +90,11 @@ class CustomDish(BaseModel):
         steps: list[Step] = []
         before_cook: list[str] = []
         if stages.preheat_minutes:
-            degrees = f" на {self.temperature_celsius} °C" if self.temperature_celsius else ""
             oven = {"temperature_celsius": self.temperature_celsius, "equipment": {"oven": 1}}
             steps += [
                 Step(
                     id="turn-on-oven",
-                    name=f"Включить духовку{degrees}",
+                    name=f"Включить духовку на {self.temperature_celsius} °C",
                     duration_seconds=TURN_ON_OVEN_SECONDS,
                     active=True,
                     **oven,

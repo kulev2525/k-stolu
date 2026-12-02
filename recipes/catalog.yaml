@@ -42,7 +42,7 @@
       duration_seconds: 180
       active: true
     - id: fry
-      name: Разогреть масло и обжарить кабачки с обеих сторон до золотистой корочки
+      name: Разогреть масло и обжарить кабачки с обеих сторон до золотистой корочки. Выключить конфорку и снять сковороду с плиты
       duration_seconds: 480
       active: true
       equipment: { burner: 1, pan: 1 }
@@ -51,6 +51,7 @@
       name: Переложить кабачки на тарелку и посолить
       duration_seconds: 60
       active: true
+      equipment: { pan: 1 }
       depends_on: [fry]
 
 - id: roasted-potatoes
@@ -418,16 +419,22 @@
       active: false
       equipment: { burner: 1, pot: 1 }
       depends_on: [add-beans]
+      immediate_followup: drain-beans
+    - id: drain-beans
+      name: Снять кастрюлю с огня, слить воду и переложить фасоль в миску
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [cook-beans]
     - id: mix-dressing
       name: Измельчить укроп и лук, смешать с лимонным соком, горчицей, маслом, солью и перцем
       duration_seconds: 180
       active: true
     - id: serve
-      name: Слить воду с фасоли и перемешать горячие стручки с заправкой
-      duration_seconds: 60
+      name: Перемешать фасоль с заправкой и подать
+      duration_seconds: 30
       active: true
-      equipment: { burner: 1, pot: 1 }
-      depends_on: [cook-beans, mix-dressing]
+      depends_on: [drain-beans, mix-dressing]
 
 - id: boiled-dumplings
   name: Пельмени варёные

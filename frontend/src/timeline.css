@@ -86,9 +86,10 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 36%, transparent);
 }
 .timeline-chart {
+  --chart-ground: #f6f7f3;
   padding: 14px 14px 16px;
   border-radius: 15px;
-  background: #f6f7f3;
+  background: var(--chart-ground);
 }
 .timeline-ruler {
   position: relative;
@@ -108,11 +109,48 @@
 .timeline-ruler span:last-child:not(:first-child) {
   transform: translateX(-100%);
 }
+.timeline-lanes {
+  position: relative;
+  isolation: isolate;
+}
+.timeline-now {
+  height: 1.6rem;
+  pointer-events: none;
+}
+.timeline-now::before {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  inset-block: 1rem 0;
+  left: var(--now-position);
+  border-left: 2px solid var(--ink);
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 1px white;
+}
+.timeline-now-label {
+  position: absolute;
+  z-index: 3;
+  top: 3px;
+  left: var(--now-position);
+  transform: translateX(calc(-1 * var(--now-position)));
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--ink);
+  color: white;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .timeline-lane {
   padding-top: 14px;
 }
 .timeline-lane-title {
   margin-bottom: 5px;
+}
+.timeline-lane-title > * {
+  z-index: 3;
+  background: var(--chart-ground);
 }
 .timeline-lane-title h3 {
   gap: 8px;

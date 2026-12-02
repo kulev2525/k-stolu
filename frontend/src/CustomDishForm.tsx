@@ -12,6 +12,65 @@ const options = [
   { value: "pan", label: "Сковорода" },
 ] as const;
 
+function OvenTemperatureField() {
+  return (
+    <label className="form-field">
+      Температура духовки, °C
+      <input
+        name="temperature"
+        type="number"
+        min="1"
+        max="350"
+        step="1"
+        inputMode="numeric"
+        required
+      />
+    </label>
+  );
+}
+
+export function SavedDishTemperature({
+  dish,
+  onSave,
+}: {
+  dish: CustomDish;
+  onSave: (dish: CustomDish) => boolean;
+}) {
+  const [error, setError] = useState("");
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const selectDish = form
+      .closest("li")
+      ?.querySelector<HTMLButtonElement>(".recipe");
+    const temperature = Number(new FormData(form).get("temperature"));
+    if (onSave({ ...dish, temperature_celsius: temperature })) {
+      requestAnimationFrame(() => selectDish?.focus());
+    } else {
+      setError("Браузер не смог сохранить температуру. Попробуйте ещё раз.");
+    }
+  }
+
+  return (
+    <form
+      className="recipe-details"
+      aria-label={`Температура для блюда «${dish.name}»`}
+      onSubmit={save}
+    >
+      <OvenTemperatureField />
+      <button className="button" type="submit">
+        Сохранить температуру
+      </button>
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 type Minutes = Record<"preheat" | "prep" | "cook" | "serve", string>;
 
 /** Пустые этапы кроме готовки считаются нулевыми. null — время указано неверно. */
@@ -188,17 +247,7 @@ export function CustomDishForm({
           </fieldset>
           {usesOven && (
             <div className="form-pair">
-              <label className="form-field">
-                Температура, °C
-                <input
-                  name="temperature"
-                  type="number"
-                  min="1"
-                  max="350"
-                  step="1"
-                  inputMode="numeric"
-                />
-              </label>
+              <OvenTemperatureField />
               {minutesField("preheat", "Разогрев, мин")}
             </div>
           )}

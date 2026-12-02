@@ -1,10 +1,10 @@
 let audio: AudioContext | undefined;
 
-export function enableTimerSound() {
+export async function enableTimerSound() {
   if (typeof AudioContext !== "function") return;
   try {
     audio ??= new AudioContext();
-    if (audio.state === "suspended") void audio.resume().catch(() => {});
+    if (audio.state === "suspended") await audio.resume();
   } catch {
     // The countdown still shows the completion prompt if audio is unavailable.
   }
@@ -19,12 +19,13 @@ const vibration = {
 
 export function vibrate(pattern: number | number[]) {
   // В Safari на iPhone вибрации нет, остаются звук и экран.
-  if (typeof navigator.vibrate === "function") navigator.vibrate(pattern);
+  return navigator.vibrate?.(pattern) ?? false;
 }
 
 export function signalCook(kind: keyof typeof vibration) {
-  vibrate(vibration[kind]);
-  if (audio?.state !== "running") return;
+  const vibrated =
+    document.visibilityState === "visible" && vibrate(vibration[kind]);
+  if (audio?.state !== "running") return vibrated;
   const tone = audio.createOscillator();
   const volume = audio.createGain();
   const start = audio.currentTime;
@@ -34,4 +35,5 @@ export function signalCook(kind: keyof typeof vibration) {
   tone.connect(volume).connect(audio.destination);
   tone.start(start);
   tone.stop(start + 0.4);
+  return true;
 }

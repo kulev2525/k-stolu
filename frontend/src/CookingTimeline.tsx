@@ -32,26 +32,36 @@ function rulerTicks(duration: number) {
 export function CookingTimeline({
   plan,
   origin,
+  untimed,
+  currentStep,
+  elapsed,
 }: {
   plan: Plan;
   origin: number;
+  untimed: ReadonlyMap<string, number>;
+  currentStep?: PlannedStep;
+  elapsed?: number;
 }) {
   const [wallClock, setWallClock] = useState(false);
   const [selection, select] = useState("");
-  const index = Math.max(
-    0,
-    plan.steps.findIndex((step) => stepKey(step) === selection),
-  );
-  const selected = plan.steps[index];
+  const selected =
+    plan.steps.find((step) => stepKey(step) === selection) ??
+    currentStep ??
+    plan.steps[0];
+  const index = plan.steps.indexOf(selected);
   const selectedDish = plan.recipes.findIndex(
     (recipe) => recipe.id === selected.recipe_id,
   );
-  const duration = plan.duration_seconds;
+  const duration = Math.max(plan.duration_seconds, elapsed ?? 0);
   const percent = (seconds: number) =>
     `${(100 * seconds) / Math.max(1, duration)}%`;
   const ticks = rulerTicks(duration);
   const time = (seconds: number) =>
     wallClock ? clockText(origin + seconds * 1000) : elapsedClock(seconds);
+  const intervalLabel = (step: PlannedStep) =>
+    untimed.has(stepKey(step))
+      ? `Готово · ${time(stepEnd(step))}`
+      : `${time(step.start_seconds)} → ${time(stepEnd(step))}`;
 
   return (
     <section className="plan-panel timeline" aria-labelledby="timeline-title">
@@ -91,71 +101,88 @@ export function CookingTimeline({
             </span>
           ))}
         </div>
-        {plan.recipes.map((dish, slot) => {
-          const steps = plan.steps.filter((step) => step.recipe_id === dish.id);
-          const finish = Math.max(...steps.map(stepEnd));
-          return (
+        <div className="timeline-lanes">
+          {elapsed !== undefined && (
             <div
-              key={dish.id}
-              className={`timeline-lane ${dishTone(plan, slot)}`}
+              className="timeline-now"
+              style={{ "--now-position": percent(elapsed) } as CSSProperties}
             >
-              <div className="timeline-lane-title">
-                <h3>
-                  <i className="plan-dot" />
-                  {dish.name}
-                </h3>
-                <span title="Готовность блюда">
-                  <Flag size={13} aria-hidden="true" />
-                  <span className="visually-hidden">Готовность блюда </span>
-                  {time(finish)}
-                </span>
-              </div>
-              {splitTracks(steps).map((row) => (
-                <div className="timeline-track" key={row[0].id}>
-                  {ticks.map((tick) => (
-                    <i
-                      aria-hidden="true"
-                      className="timeline-gridline"
-                      key={tick}
-                      style={{ left: percent(tick) }}
-                    />
-                  ))}
-                  {row.map((step) => (
-                    <button
-                      type="button"
-                      key={step.id}
-                      className={`timeline-step ${step.active ? "hands-on" : "hatched"}`}
-                      style={
-                        {
-                          left: percent(step.start_seconds),
-                          width: percent(step.duration_seconds),
-                          "--at": step.start_seconds / Math.max(1, duration),
-                        } as CSSProperties
-                      }
-                      aria-label={`${dish.name}. ${step.name}. ${time(step.start_seconds)} – ${time(stepEnd(step))}`}
-                      aria-pressed={step === selected}
-                      onClick={() => select(stepKey(step))}
-                    >
-                      <span aria-hidden="true">
-                        {durationText(step.duration_seconds, true)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))}
+              <span className="timeline-now-label">
+                Сейчас · {time(elapsed)}
+              </span>
             </div>
-          );
-        })}
+          )}
+          {plan.recipes.map((dish, slot) => {
+            const steps = plan.steps.filter(
+              (step) => step.recipe_id === dish.id,
+            );
+            const finish = Math.max(...steps.map(stepEnd));
+            return (
+              <div
+                key={dish.id}
+                className={`timeline-lane ${dishTone(plan, slot)}`}
+              >
+                <div className="timeline-lane-title">
+                  <h3>
+                    <i className="plan-dot" />
+                    {dish.name}
+                  </h3>
+                  <span title="Готовность блюда">
+                    <Flag size={13} aria-hidden="true" />
+                    <span className="visually-hidden">Готовность блюда </span>
+                    {time(finish)}
+                  </span>
+                </div>
+                {splitTracks(steps).map((row) => (
+                  <div className="timeline-track" key={row[0].id}>
+                    {ticks.map((tick) => (
+                      <i
+                        aria-hidden="true"
+                        className="timeline-gridline"
+                        key={tick}
+                        style={{ left: percent(tick) }}
+                      />
+                    ))}
+                    {row.map((step) => (
+                      <button
+                        type="button"
+                        key={step.id}
+                        className={`timeline-step ${step.active ? "hands-on" : "hatched"}`}
+                        style={
+                          {
+                            left: percent(step.start_seconds),
+                            width: percent(step.duration_seconds),
+                            "--at": step.start_seconds / Math.max(1, duration),
+                          } as CSSProperties
+                        }
+                        aria-label={`${dish.name}. ${step.name}. ${intervalLabel(step)}`}
+                        aria-pressed={step === selected}
+                        aria-current={step === currentStep ? "step" : undefined}
+                        onClick={() => select(stepKey(step))}
+                      >
+                        <span aria-hidden="true">
+                          {untimed.has(stepKey(step))
+                            ? "Готово"
+                            : durationText(step.duration_seconds, true)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
       </div>
       <div className={`timeline-detail ${dishTone(plan, selectedDish)}`}>
         <div aria-live="polite" aria-atomic="true">
           <div className="timeline-detail-meta">
-            <span>
-              {time(selected.start_seconds)} → {time(stepEnd(selected))}
-            </span>
+            <span>{intervalLabel(selected)}</span>
             <span>
               {selected.active ? "Ваше действие" : "Готовится само"} ·{" "}
-              {durationText(selected.duration_seconds)}
+              {untimed.has(stepKey(selected))
+                ? "Без таймера"
+                : durationText(selected.duration_seconds)}
             </span>
           </div>
           <p>{selected.name}</p>

@@ -22,6 +22,9 @@ class Step(BaseModel):
     temperature_celsius: Temperature | None = None
     equipment: dict[Equipment, Quantity] = Field(default_factory=dict)
     depends_on: list[Identifier] = Field(default_factory=list, max_length=MAX_RECIPE_STEPS - 1)
+    immediate_followup: Identifier | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class Recipe(BaseModel):
@@ -32,7 +35,8 @@ class Recipe(BaseModel):
 
     @model_validator(mode="after")
     def check_dependencies(self):
-        graph = {step.id: step.depends_on for step in self.steps}
+        steps = {step.id: step for step in self.steps}
+        graph = {key: step.depends_on for key, step in steps.items()}
         if len(graph) != len(self.steps):
             raise ValueError("В рецепте повторяются шаги.")
         if any(len(deps) != len(set(deps)) for deps in graph.values()):
@@ -43,4 +47,19 @@ class Recipe(BaseModel):
             TopologicalSorter(graph).prepare()
         except CycleError as error:
             raise ValueError("В рецепте есть цикл зависимостей.") from error
+        for step in self.steps:
+            if step.immediate_followup is None:
+                continue
+            followup = steps.get(step.immediate_followup)
+            if (
+                step.active
+                or followup is None
+                or not followup.active
+                or followup.depends_on != [step.id]
+                or followup.equipment != step.equipment
+            ):
+                raise ValueError(
+                    "Сразу после пассивного шага можно запланировать активный шаг "
+                    "с тем же оборудованием и без других зависимостей."
+                )
         return self

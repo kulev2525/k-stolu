@@ -82,22 +82,33 @@ function describeKitchen({ burners, oven }: KitchenProfile) {
   return oven ? `${plate}, духовка` : `${plate}, без духовки`;
 }
 
+function describeDinnerKitchen(kitchen: KitchenProfile) {
+  const { pots, pans } = kitchen;
+  const cookware = [
+    `${pots} ${plural(pots, "кастрюля", "кастрюли", "кастрюль")}`,
+    `${pans} ${plural(pans, "сковорода", "сковороды", "сковород")}`,
+  ];
+  return `Для этого ужина выбраны ${[describeKitchen(kitchen), ...cookware].join(", ")}.`;
+}
+
 export function KitchenSettings({
   profile,
+  dinnerKitchen,
   onSave,
 }: {
   profile: KitchenProfile;
+  dinnerKitchen?: KitchenProfile;
   onSave: (profile: KitchenProfile) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(profile);
   const [saveError, setSaveError] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState("");
 
   function open() {
     setDraft(profile);
     setSaveError(false);
-    setSaved(false);
+    setSaved("");
     dialog.current?.showModal();
   }
 
@@ -110,18 +121,26 @@ export function KitchenSettings({
       return;
     }
     onSave(draft);
-    setSaved(true);
+    setSaved(
+      dinnerKitchen
+        ? "Настройки сохранены для следующего ужина."
+        : "Профиль кухни сохранён.",
+    );
     dialog.current?.close();
   }
 
   return (
     <>
       <button className="kitchen-button" onClick={open} type="button">
-        <span className="kitchen-label">Моя кухня</span>
-        <span className="kitchen-summary">{describeKitchen(profile)}</span>
+        <span className="kitchen-label">
+          {dinnerKitchen ? "Кухня этого ужина" : "Моя кухня"}
+        </span>
+        <span className="kitchen-summary">
+          {describeKitchen(dinnerKitchen ?? profile)}
+        </span>
       </button>
       <span className="visually-hidden" role="status">
-        {saved && "Профиль кухни сохранён."}
+        {saved}
       </span>
       <dialog
         ref={dialog}
@@ -130,7 +149,9 @@ export function KitchenSettings({
       >
         <form onSubmit={save}>
           <div className="panel-heading kitchen-heading">
-            <h2 id="kitchen-title">Моя кухня</h2>
+            <h2 id="kitchen-title">
+              {dinnerKitchen ? "Кухня для следующего ужина" : "Моя кухня"}
+            </h2>
             <button
               className="icon-button"
               type="button"
@@ -141,7 +162,9 @@ export function KitchenSettings({
             </button>
           </div>
           <p className="kitchen-description">
-            Укажите, какое оборудование есть на вашей кухне.
+            {dinnerKitchen
+              ? describeDinnerKitchen(dinnerKitchen)
+              : "Укажите, какое оборудование есть на вашей кухне."}
           </p>
           <div className="equipment">
             {equipment.map(({ key, label, minimum, maximum }) => (
@@ -206,7 +229,9 @@ export function KitchenSettings({
             </p>
           )}
           <button className="button primary-button" type="submit">
-            Сохранить настройки
+            {dinnerKitchen
+              ? "Сохранить для следующего ужина"
+              : "Сохранить настройки"}
           </button>
         </form>
       </dialog>

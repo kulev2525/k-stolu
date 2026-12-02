@@ -15,6 +15,7 @@ export type StepTimer = {
   startedAt: string;
   endsAt: string;
   completedAt: string | null;
+  signaledFor?: string;
 };
 
 export type CookingSession = {
@@ -27,14 +28,14 @@ export type CookingSession = {
   actions: number;
   feedback: Feedback | null;
   needsPlan: boolean;
+  advanceAfterPlan?: true;
   example?: true;
 };
 
 export type CookingAction =
-  | { type: "complete" | "start"; key: string }
+  | { type: "complete" | "completeUntimed" | "start"; key: string }
   | { type: "extend"; key: string; minutes: number };
 
-const storageKey = "k-stolu:cooking:v1";
 const isoTime = (value: number) => new Date(value).toISOString();
 
 function isTimestamp(value: unknown): value is string {
@@ -48,6 +49,7 @@ function isStepTimer(value: unknown, sessionStart: string): value is StepTimer {
     Date.parse(value.startedAt) >= Date.parse(sessionStart) &&
     isTimestamp(value.endsAt) &&
     Date.parse(value.endsAt) >= Date.parse(value.startedAt) &&
+    (value.signaledFor === undefined || isTimestamp(value.signaledFor)) &&
     (value.completedAt === null ||
       (isTimestamp(value.completedAt) &&
         Date.parse(value.completedAt) >= Date.parse(value.startedAt)))
@@ -80,6 +82,7 @@ function isSession(value: unknown): value is CookingSession {
     (value.feedback !== null &&
       !feedbackOptions.some((option) => option === value.feedback)) ||
     typeof value.needsPlan !== "boolean" ||
+    (value.advanceAfterPlan !== undefined && value.advanceAfterPlan !== true) ||
     (value.example !== undefined && value.example !== true)
   ) {
     return false;
@@ -91,14 +94,11 @@ function isSession(value: unknown): value is CookingSession {
   );
 }
 
-export function loadCooking(): CookingSession | null {
+export function decodeCooking(stored: string | null): CookingSession | null {
   try {
-    const stored = localStorage.getItem(storageKey);
     if (stored !== null) {
       const saved: unknown = JSON.parse(stored);
-      return isSession(saved)
-        ? { ...saved, needsPlan: !isFinished(saved) }
-        : null;
+      return isSession(saved) ? saved : null;
     }
 
     const legacy = loadDemo();
@@ -130,10 +130,6 @@ export function loadCooking(): CookingSession | null {
   }
 }
 
-export function saveCooking(session: CookingSession | null) {
-  localStorage.setItem(storageKey, JSON.stringify(session));
-}
-
 export function isFinished(session: CookingSession) {
   return session.plan.steps.every(
     (step) => !!session.timers[stepKey(step)]?.completedAt,
@@ -144,7 +140,11 @@ export function plannedStart(session: CookingSession, step: PlannedStep) {
   return Date.parse(session.startedAt) + step.start_seconds * 1000;
 }
 
-function startStep(session: CookingSession, step: PlannedStep, now: number) {
+function startStep(
+  session: CookingSession,
+  step: PlannedStep,
+  now: number,
+): CookingSession {
   const timer = {
     startedAt: isoTime(now),
     endsAt: isoTime(now + step.duration_seconds * 1000),
@@ -154,6 +154,7 @@ function startStep(session: CookingSession, step: PlannedStep, now: number) {
     ...session,
     timers: { ...session.timers, [stepKey(step)]: timer },
     needsPlan: true,
+    advanceAfterPlan: true,
   };
 }
 
@@ -161,11 +162,39 @@ export function nextStep(session: CookingSession) {
   return session.plan.steps.find((step) => !session.timers[stepKey(step)]);
 }
 
-export function startDueStep(
-  session: CookingSession,
-  now: number,
-  key?: string,
-) {
+export function cookingStepsAt(session: CookingSession, now: number) {
+  const { plan, timers } = session;
+  const running = plan.steps.filter(
+    (step) => timers[stepKey(step)]?.completedAt === null,
+  );
+  const active = running.find((step) => step.active);
+  const byDeadline = running.sort(
+    (a, b) =>
+      Date.parse(timers[stepKey(a)].endsAt) -
+      Date.parse(timers[stepKey(b)].endsAt),
+  );
+  const soonest = byDeadline.at(0);
+  const deadline = soonest
+    ? Date.parse(timers[stepKey(soonest)].endsAt)
+    : Infinity;
+  const due = deadline <= now ? soonest : undefined;
+  const next = nextStep(session);
+  const scheduledAt = next ? plannedStart(session, next) : Infinity;
+  const nextAt = next?.can_start && !session.needsPlan ? scheduledAt : Infinity;
+  const current =
+    due ?? active ?? (next && nextAt < deadline ? next : soonest) ?? next;
+  return {
+    current,
+    byDeadline,
+    due,
+    next,
+    scheduledAt,
+    nextAt,
+    busy: !!active,
+  };
+}
+
+function dueStep(session: CookingSession, now: number, key?: string) {
   const step = nextStep(session);
   if (
     session.needsPlan ||
@@ -173,9 +202,18 @@ export function startDueStep(
     plannedStart(session, step) > now ||
     (key !== undefined && key !== stepKey(step))
   ) {
-    return session;
+    return undefined;
   }
-  return startStep(session, step, now);
+  return step;
+}
+
+export function startDueStep(
+  session: CookingSession,
+  now: number,
+  key?: string,
+) {
+  const step = dueStep(session, now, key);
+  return step ? startStep(session, step, now) : session;
 }
 
 export function newCooking(
@@ -204,7 +242,7 @@ export function updateCooking(
   session: CookingSession,
   action: CookingAction,
   now: number,
-) {
+): CookingSession {
   if (action.type === "start") {
     const update = startDueStep(session, now, action.key);
     return update === session
@@ -212,27 +250,42 @@ export function updateCooking(
       : { ...update, actions: session.actions + 1 };
   }
 
-  const timer = session.timers[action.key];
-  if (!timer || timer.completedAt !== null) return session;
-
-  const nextTimer: StepTimer =
-    action.type === "extend"
-      ? {
-          ...timer,
-          endsAt: isoTime(
-            Math.max(now, Date.parse(timer.endsAt)) + action.minutes * 60_000,
-          ),
-        }
-      : {
-          ...timer,
-          completedAt: isoTime(Math.max(now, Date.parse(timer.startedAt))),
-        };
+  let nextTimer: StepTimer;
+  if (action.type === "completeUntimed") {
+    if (!dueStep(session, now, action.key)?.active) return session;
+    // Only the completion was observed. Record a point in the history.
+    const at = isoTime(now);
+    nextTimer = { startedAt: at, endsAt: at, completedAt: at };
+  } else {
+    const timer = session.timers[action.key];
+    if (!timer || timer.completedAt !== null) return session;
+    nextTimer =
+      action.type === "extend"
+        ? {
+            ...timer,
+            endsAt: isoTime(
+              Math.max(now, Date.parse(timer.endsAt)) + action.minutes * 60_000,
+            ),
+          }
+        : {
+            ...timer,
+            completedAt: isoTime(Math.max(now, Date.parse(timer.startedAt))),
+          };
+  }
   const next = {
     ...session,
     timers: { ...session.timers, [action.key]: nextTimer },
     actions: session.actions + 1,
   };
-  return { ...next, needsPlan: !isFinished(next) };
+  const needsPlan = !isFinished(next);
+  return {
+    ...next,
+    needsPlan,
+    advanceAfterPlan:
+      needsPlan && (action.type !== "extend" || session.advanceAfterPlan)
+        ? true
+        : undefined,
+  };
 }
 
 export function progressForPlan(session: CookingSession) {

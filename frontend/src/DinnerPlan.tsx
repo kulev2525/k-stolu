@@ -1,6 +1,8 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CookingTimeline } from "./CookingTimeline";
+import { cookingStepsAt } from "./cookingSession";
+import type { CookingSession } from "./cookingSession";
 import { dishTone, stepEnd, stepKey } from "./plans";
 import type { Plan } from "./plans";
 import {
@@ -13,23 +15,17 @@ import {
 
 export function DinnerPlan({
   plan,
-  startedAt,
-  targetServingAt,
+  session,
   servingInput,
   onServingInput,
-  example,
-  updating,
   onBack,
   onCook,
   actionLabel,
 }: {
   plan: Plan;
-  startedAt?: string;
-  targetServingAt?: string;
+  session: CookingSession | null;
   servingInput: string | null;
   onServingInput: (value: string | null) => void;
-  example?: boolean;
-  updating?: boolean;
   onBack: () => void;
   onCook: (target?: string) => void;
   actionLabel: string;
@@ -38,16 +34,32 @@ export function DinnerPlan({
   const targetField = useRef<HTMLInputElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(Date.now);
+  const {
+    startedAt,
+    timers,
+    targetServingAt,
+    example,
+    needsPlan: updating,
+  } = session ?? {};
+  const currentStep = session
+    ? cookingStepsAt(session, now).current
+    : undefined;
+  const live = currentStep !== undefined;
 
   useEffect(() => {
     title.current?.focus();
   }, []);
 
   useEffect(() => {
-    if (startedAt) return;
-    const ticker = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => window.clearInterval(ticker);
-  }, [startedAt]);
+    if (startedAt && !live) return;
+    const tick = () => setNow(Date.now());
+    const ticker = window.setInterval(tick, live ? 1000 : 15_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(ticker);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [startedAt, live]);
 
   const lanes = plan.recipes.map((dish, index) => {
     const laneSteps = plan.steps.filter((step) => step.recipe_id === dish.id);
@@ -61,8 +73,26 @@ export function DinnerPlan({
   const finishTimes = lanes.map((lane) => lane.end);
   const duration = plan.duration_seconds;
   const servingGap = duration - Math.min(...finishTimes);
+  const untimed = new Map<string, number>();
+  for (const step of plan.steps) {
+    const key = stepKey(step);
+    const timer = timers?.[key];
+    if (
+      step.active &&
+      step.duration_seconds === 0 &&
+      timer &&
+      timer.startedAt === timer.endsAt &&
+      timer.completedAt === timer.startedAt
+    ) {
+      const recipe = plan.recipes.find((dish) => dish.id === step.recipe_id);
+      const instruction = recipe?.steps.find(({ id }) => id === step.id);
+      if (instruction) untimed.set(key, instruction.duration_seconds);
+    }
+  }
   const active = plan.steps.reduce(
-    (sum, step) => sum + (step.active ? step.duration_seconds : 0),
+    (sum, step) =>
+      sum +
+      (step.active ? (untimed.get(stepKey(step)) ?? step.duration_seconds) : 0),
     0,
   );
   const dishInfo = new Map(lanes.map((lane) => [lane.id, lane]));
@@ -175,7 +205,16 @@ export function DinnerPlan({
       </div>
 
       <div className="plan-overview">
-        <CookingTimeline plan={plan} origin={origin} />
+        <CookingTimeline
+          key={startedAt ?? "preview"}
+          plan={plan}
+          origin={origin}
+          untimed={untimed}
+          currentStep={currentStep}
+          elapsed={
+            live ? Math.max(0, Math.floor((now - origin) / 1000)) : undefined
+          }
+        />
 
         <section className="plan-panel" aria-labelledby="duration-title">
           <div className="panel-heading">
@@ -224,8 +263,10 @@ export function DinnerPlan({
                   </p>
                   <h3>{step.name}</h3>
                   <p className="plan-step-meta">
-                    {durationText(step.duration_seconds)} ·{" "}
-                    {step.active ? "Ваше действие" : "Готовится само"}
+                    {untimed.has(stepKey(step))
+                      ? "Готово без таймера"
+                      : durationText(step.duration_seconds)}{" "}
+                    · {step.active ? "Ваше действие" : "Готовится само"}
                     {step.temperature_celsius !== null &&
                       ` · ${step.temperature_celsius} °C`}
                   </p>

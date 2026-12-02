@@ -11,6 +11,7 @@ type RecipeStep = {
   temperature_celsius: number | null;
   equipment: Partial<Record<Equipment, number>>;
   depends_on: string[];
+  immediate_followup?: string;
 };
 
 type RecipeSnapshot = Pick<Recipe, "id" | "name" | "ingredients"> & {
@@ -80,7 +81,9 @@ function isRecipeStep(value: unknown): value is RecipeStep {
       ([kind, amount]) =>
         isEquipment(kind) && isNonnegativeInteger(amount) && amount > 0,
     ) &&
-    isStringList(value.depends_on)
+    isStringList(value.depends_on) &&
+    (value.immediate_followup === undefined ||
+      typeof value.immediate_followup === "string")
   );
 }
 

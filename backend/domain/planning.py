@@ -86,6 +86,12 @@ class PlanningProblem:
             for parent in parents:
                 self.successors[parent].append(key)
 
+        self.immediate_followups = {
+            key: (key[0], step.immediate_followup)
+            for key, step in self.steps.items()
+            if step.immediate_followup is not None
+        }
+        self.immediate_steps = set(self.immediate_followups.values())
         self.handoffs = {
             key
             for key, step in self.steps.items()
@@ -120,6 +126,9 @@ class PlanningProblem:
             }
             following: dict[StepKey, StepKey] = {}
             for key in demand:
+                if key in self.immediate_followups:
+                    following[key] = self.immediate_followups[key]
+                    continue
                 children = [child for child in self.successors[key] if child in demand]
                 if len(children) == 1:
                     child = children[0]
@@ -216,6 +225,10 @@ class PlanValidator:
                 return False
             if any(intervals[parent].end > interval.start for parent in problem.dependencies[key]):
                 return False
+        # A step already timed or completed by the user cannot be moved.
+        for parent, followup in problem.immediate_followups.items():
+            if parent not in fixed and intervals[parent].end != intervals[followup].start:
+                return False
         return cls._fits_capacity(
             problem,
             (
@@ -296,6 +309,10 @@ def _place(
         last = problem.uses[index].steps[-1]
         if last in intervals:
             heappush(releases, (intervals[last].end, index))
+    cook_busy_until = max(
+        (interval.end for key, interval in fixed.items() if problem.steps[key].active),
+        default=now,
+    )
 
     while pending:
         while releases and releases[0][0] <= now:
@@ -305,6 +322,17 @@ def _place(
             free[use.kind] += use.amount
 
         recipe_id = next(iter(pending))[0] if serial else None
+        # Reserve the cook when a timed step will need an immediate follow-up.
+        reserved = []
+        reserved_until = max(now, cook_busy_until)
+        for at, key in sorted(
+            (at, key) for key, at in frontier.items() if key in problem.immediate_steps
+        ):
+            if serial and key[0] != recipe_id:
+                continue
+            start = max(at, reserved_until)
+            reserved_until = start + problem.steps[key].duration_seconds
+            reserved.append(Interval(start, reserved_until))
         upcoming = min(
             (
                 at
@@ -319,21 +347,44 @@ def _place(
         for key, at in frontier.items():
             if serial and key[0] != recipe_id:
                 continue
+            step = problem.steps[key]
             earliest = max(at, defer.get(key[0], 0))
+            followup = problem.immediate_followups.get(key)
+            if followup is not None:
+                duration = problem.steps[followup].duration_seconds
+                finish = max(earliest + step.duration_seconds, cook_busy_until)
+                for slot in reserved:
+                    if finish + duration <= slot.start:
+                        break
+                    finish = max(finish, slot.end)
+                earliest = finish - step.duration_seconds
             if earliest > now:
                 if next_time is None or earliest < next_time:
                     next_time = earliest
                 continue
+            immediate = key in problem.immediate_steps
             handoff = key in problem.handoffs
-            step = problem.steps[key]
             if (
-                not handoff
+                step.active
+                and not immediate
+                and reserved
+                and now + step.duration_seconds > reserved[0].start
+            ):
+                continue
+            if (
+                not (handoff or immediate)
                 and upcoming is not None
                 and step.active
                 and now + step.duration_seconds > upcoming
             ):
                 continue
-            rank = (not handoff, at if handoff else 0, priority[key])
+            rank = (
+                not immediate,
+                followup is None,
+                not handoff,
+                at if immediate or handoff else 0,
+                priority[key],
+            )
             if (best_rank is None or rank < best_rank) and problem.can_use(key, held, free):
                 chosen, best_rank = key, rank
 
@@ -347,6 +398,8 @@ def _place(
 
         end = now + problem.steps[chosen].duration_seconds
         intervals[chosen] = Interval(now, end)
+        if problem.steps[chosen].active:
+            cook_busy_until = end
         del pending[chosen]
         del frontier[chosen]
         for index in problem.uses_by_step[chosen]:

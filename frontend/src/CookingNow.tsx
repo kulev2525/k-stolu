@@ -1,7 +1,7 @@
 import { ArrowLeft, Check, ChevronDown, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { dishLabel, nextStep, plannedStart } from "./cookingSession";
+import { cookingStepsAt, dishLabel, plannedStart } from "./cookingSession";
 import type { CookingAction, CookingSession } from "./cookingSession";
 import { CountdownRing } from "./Plate";
 import { stepKey } from "./plans";
@@ -78,6 +78,39 @@ type Act = (
   action: CookingAction,
 ) => void;
 
+function ReadyStepControls({
+  step,
+  onAction,
+}: {
+  step: PlannedStep;
+  onAction: Act;
+}) {
+  const key = stepKey(step);
+  return (
+    <div className="cook-controls">
+      {step.active && (
+        <button
+          className="button cook-primary cook-done"
+          type="button"
+          onKeyDown={blockRepeat}
+          onClick={(event) => onAction(event, { type: "completeUntimed", key })}
+        >
+          <Check size={20} aria-hidden="true" />
+          Готово
+        </button>
+      )}
+      <button
+        className={step.active ? "button" : "button cook-primary cook-start"}
+        type="button"
+        onKeyDown={blockRepeat}
+        onClick={(event) => onAction(event, { type: "start", key })}
+      >
+        {step.active ? "Начать с таймером" : "Начать шаг"}
+      </button>
+    </div>
+  );
+}
+
 const maximumExtension = 60;
 
 function ExtendTimer({ step, onAction }: { step: PlannedStep; onAction: Act }) {
@@ -153,7 +186,6 @@ export function CookingNow({
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const lastAction = useRef(-Infinity);
-  const sounded = useRef(new Map<string, string>());
   const announced = useRef(new Map<string, "waiting" | "soon" | "now">());
   const [now, setNow] = useState(Date.now);
   const { plan, timers } = session;
@@ -164,41 +196,9 @@ export function CookingNow({
     return () => window.clearInterval(ticker);
   }, []);
 
-  useEffect(() => {
-    let expired = false;
-    for (const [key, timer] of Object.entries(timers)) {
-      if (
-        timer.completedAt === null &&
-        timer.startedAt !== timer.endsAt &&
-        Date.parse(timer.endsAt) <= now &&
-        sounded.current.get(key) !== timer.endsAt
-      ) {
-        sounded.current.set(key, timer.endsAt);
-        expired = true;
-      }
-    }
-    if (expired) signalCook("timer");
-  }, [now, timers]);
-
-  const running = plan.steps.filter(
-    (step) => timers[stepKey(step)]?.completedAt === null,
-  );
-  const active = running.find((step) => step.active);
-  const byDeadline = [...running].sort(
-    (a, b) =>
-      Date.parse(timers[stepKey(a)].endsAt) -
-      Date.parse(timers[stepKey(b)].endsAt),
-  );
-  const soonest = byDeadline[0];
-  const deadline = soonest
-    ? Date.parse(timers[stepKey(soonest)].endsAt)
-    : Infinity;
-  const due = deadline <= now ? soonest : undefined;
-  const next = nextStep(session);
-  const scheduledAt = next ? plannedStart(session, next) : Infinity;
-  const nextAt = next?.can_start && !session.needsPlan ? scheduledAt : Infinity;
+  const { current, byDeadline, due, next, scheduledAt, nextAt, busy } =
+    cookingStepsAt(session, now);
   const nextKey = next ? stepKey(next) : "";
-  const busy = active !== undefined;
 
   // Сигнал о шаге нужен, только если человек его ждал. Начатое сразу не дублируем.
   useEffect(() => {
@@ -217,8 +217,6 @@ export function CookingNow({
     }
   }, [nextKey, nextAt, now, busy]);
 
-  const current =
-    due ?? active ?? (next && nextAt < deadline ? next : soonest) ?? next;
   if (!current) return null;
 
   const currentKey = stepKey(current);
@@ -393,18 +391,7 @@ export function CookingNow({
               </details>
             </div>
           ) : (
-            readyToStart && (
-              <button
-                className="button cook-primary cook-start"
-                type="button"
-                onKeyDown={blockRepeat}
-                onClick={(event) =>
-                  act(event, { type: "start", key: currentKey })
-                }
-              >
-                Начать шаг
-              </button>
-            )
+            readyToStart && <ReadyStepControls step={current} onAction={act} />
           )}
         </section>
 
@@ -497,14 +484,7 @@ export function CookingNow({
                     />
                   )}
                   {step === next && nextAt <= now && (
-                    <button
-                      className="button cook-start"
-                      type="button"
-                      onKeyDown={blockRepeat}
-                      onClick={(event) => act(event, { type: "start", key })}
-                    >
-                      Начать шаг
-                    </button>
+                    <ReadyStepControls step={step} onAction={act} />
                   )}
                 </section>
               );
