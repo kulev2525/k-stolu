@@ -1,8 +1,8 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { maximumDishMinutes, phases } from "./customDishes";
-import type { CustomDish } from "./customDishes";
+import { maximumDishMinutes, phases, stageTotals } from "./customDishes";
+import type { CustomDish, Stages } from "./customDishes";
 import { isEquipment } from "./useCatalog";
 
 const options = [
@@ -11,6 +11,93 @@ const options = [
   { value: "pot", label: "Кастрюля" },
   { value: "pan", label: "Сковорода" },
 ] as const;
+
+function OvenTemperatureField() {
+  return (
+    <label className="form-field">
+      Температура духовки, °C
+      <input
+        name="temperature"
+        type="number"
+        min="1"
+        max="350"
+        step="1"
+        inputMode="numeric"
+        required
+      />
+    </label>
+  );
+}
+
+export function SavedDishTemperature({
+  dish,
+  onSave,
+}: {
+  dish: CustomDish;
+  onSave: (dish: CustomDish) => boolean;
+}) {
+  const [error, setError] = useState("");
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const selectDish = form
+      .closest("li")
+      ?.querySelector<HTMLButtonElement>(".recipe");
+    const temperature = Number(new FormData(form).get("temperature"));
+    if (onSave({ ...dish, temperature_celsius: temperature })) {
+      requestAnimationFrame(() => selectDish?.focus());
+    } else {
+      setError("Браузер не смог сохранить температуру. Попробуйте ещё раз.");
+    }
+  }
+
+  return (
+    <form
+      className="recipe-details"
+      aria-label={`Температура для блюда «${dish.name}»`}
+      onSubmit={save}
+    >
+      <OvenTemperatureField />
+      <button className="button" type="submit">
+        Сохранить температуру
+      </button>
+      {error && (
+        <p className="error-message" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+type Minutes = Record<"preheat" | "prep" | "cook" | "serve", string>;
+
+/** Пустые этапы кроме готовки считаются нулевыми. null — время указано неверно. */
+function readStages(
+  minutes: Minutes,
+  usesOven: boolean,
+  cookActive: boolean,
+): Stages | null {
+  const stages: Stages = {
+    preheat_minutes: usesOven ? Number(minutes.preheat) : 0,
+    prep_minutes: Number(minutes.prep),
+    cook_minutes: Number(minutes.cook),
+    cook_active: cookActive,
+    serve_minutes: Number(minutes.serve),
+  };
+  const times = [
+    stages.preheat_minutes,
+    stages.prep_minutes,
+    stages.cook_minutes,
+    stages.serve_minutes,
+  ];
+  return times.every((time) => Number.isSafeInteger(time) && time >= 0) &&
+    stages.cook_minutes >= 1 &&
+    stageTotals(stages).total <= maximumDishMinutes
+    ? stages
+    : null;
+}
 
 export function CustomDishForm({
   onBack,
@@ -22,6 +109,45 @@ export function CustomDishForm({
   const title = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState("");
   const [usesOven, setUsesOven] = useState(false);
+  const [cookActive, setCookActive] = useState(false);
+  const [minutes, setMinutes] = useState<Minutes>({
+    preheat: "10",
+    prep: "",
+    cook: "",
+    serve: "1",
+  });
+  const stages = readStages(minutes, usesOven, cookActive);
+  const totals = stages && stageTotals(stages);
+
+  function minutesField(
+    id: keyof Minutes,
+    label: string,
+    least = 0,
+    phase = "",
+  ) {
+    return (
+      <label className="form-field form-minutes">
+        <span>
+          {label}
+          {phase && <span className="visually-hidden">: {phase}</span>}
+        </span>
+        <input
+          name={`${id}-minutes`}
+          type="number"
+          min={least}
+          max={maximumDishMinutes}
+          step="1"
+          inputMode="numeric"
+          required={least > 0}
+          placeholder="0"
+          value={minutes[id]}
+          onChange={(event) =>
+            setMinutes({ ...minutes, [id]: event.currentTarget.value })
+          }
+        />
+      </label>
+    );
+  }
 
   useEffect(() => {
     title.current?.focus();
@@ -31,24 +157,15 @@ export function CustomDishForm({
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const name = String(data.get("name") ?? "").trim();
-    const total = Number(data.get("total"));
-    const active = Number(data.get("active"));
     if (!name) {
       setError("Введите название блюда.");
       const input = event.currentTarget.elements.namedItem("name");
       if (input instanceof HTMLInputElement) input.focus();
       return;
     }
-    if (
-      !Number.isSafeInteger(total) ||
-      !Number.isSafeInteger(active) ||
-      total < 1 ||
-      total > maximumDishMinutes ||
-      active < 0 ||
-      active > total
-    ) {
+    if (!stages || !totals) {
       setError(
-        "Укажите время целыми минутами. Работа руками должна укладываться в общее время.",
+        "Укажите время этапов целыми минутами. Готовка занимает хотя бы минуту, всё блюдо — не больше суток.",
       );
       return;
     }
@@ -63,8 +180,8 @@ export function CustomDishForm({
     const dish: CustomDish = {
       id: `custom:${id}`,
       name,
-      total_minutes: total,
-      active_minutes: active,
+      total_minutes: totals.total,
+      active_minutes: totals.active,
       equipment: data.getAll("equipment").filter(isEquipment),
       ...(temperature && { temperature_celsius: Number(temperature) }),
       ingredients: [],
@@ -73,6 +190,7 @@ export function CustomDishForm({
         cook: instruction(phases[1]),
         serve: instruction(phases[2]),
       },
+      stages,
     };
     if (!onSave(dish))
       setError("Браузер не смог сохранить блюдо. Попробуйте ещё раз.");
@@ -96,7 +214,7 @@ export function CustomDishForm({
           aria-labelledby="dish-data-title"
         >
           <div className="panel-heading">
-            <h2 id="dish-data-title">Блюдо и время</h2>
+            <h2 id="dish-data-title">Блюдо и оборудование</h2>
           </div>
           <label className="form-field">
             Название блюда
@@ -107,32 +225,6 @@ export function CustomDishForm({
               placeholder="Например, омлет с зеленью"
             />
           </label>
-          <div className="form-pair">
-            <label className="form-field">
-              Общее время, мин
-              <input
-                name="total"
-                type="number"
-                min="1"
-                max={maximumDishMinutes}
-                step="1"
-                inputMode="numeric"
-                required
-              />
-            </label>
-            <label className="form-field">
-              Работа руками, мин
-              <input
-                name="active"
-                type="number"
-                min="0"
-                max={maximumDishMinutes}
-                step="1"
-                inputMode="numeric"
-                required
-              />
-            </label>
-          </div>
           <fieldset className="form-equipment">
             <legend>Оборудование</legend>
             <div>
@@ -154,17 +246,10 @@ export function CustomDishForm({
             </div>
           </fieldset>
           {usesOven && (
-            <label className="form-field">
-              Температура духовки, °C
-              <input
-                name="temperature"
-                type="number"
-                min="1"
-                max="350"
-                step="1"
-                inputMode="numeric"
-              />
-            </label>
+            <div className="form-pair">
+              <OvenTemperatureField />
+              {minutesField("preheat", "Разогрев, мин")}
+            </div>
           )}
         </section>
 
@@ -173,22 +258,51 @@ export function CustomDishForm({
           aria-labelledby="dish-steps-title"
         >
           <div className="panel-heading">
-            <h2 id="dish-steps-title">Шаги</h2>
+            <h2 id="dish-steps-title">Этапы и время</h2>
           </div>
           <p className="plan-note">
-            Можно уточнить, что делаете на каждом этапе.
+            Подготовка и подача требуют ваших рук. Если этап не нужен, поставьте
+            0.
           </p>
           {phases.map(({ id, label, example }) => (
-            <label className="form-field" key={id}>
-              {label}
-              <textarea
-                name={id}
-                rows={2}
-                maxLength={500}
-                placeholder={example}
-              />
-            </label>
+            <div className="form-stage" key={id}>
+              <div className="form-stage-row">
+                <label className="form-field">
+                  {label}
+                  <textarea
+                    name={id}
+                    rows={2}
+                    maxLength={500}
+                    placeholder={example}
+                  />
+                </label>
+                {minutesField(id, "Минуты", id === "cook" ? 1 : 0, label)}
+              </div>
+              {id === "cook" && (
+                <div
+                  className="form-choice"
+                  role="group"
+                  aria-label="Во время готовки"
+                >
+                  {[false, true].map((hands) => (
+                    <button
+                      type="button"
+                      key={String(hands)}
+                      aria-pressed={cookActive === hands}
+                      onClick={() => setCookActive(hands)}
+                    >
+                      {hands ? "Нужны руки" : "Готовится само"}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           ))}
+          <p className="form-total" role="status">
+            {totals
+              ? `Всего около ${totals.total} мин, из них руками ${totals.active} мин`
+              : "Укажите время готовки, и здесь появится итог."}
+          </p>
         </section>
 
         <div className="form-actions">

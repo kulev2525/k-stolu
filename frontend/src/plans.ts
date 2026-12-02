@@ -11,6 +11,7 @@ type RecipeStep = {
   temperature_celsius: number | null;
   equipment: Partial<Record<Equipment, number>>;
   depends_on: string[];
+  immediate_followup?: string;
 };
 
 type RecipeSnapshot = Pick<Recipe, "id" | "name" | "ingredients"> & {
@@ -80,7 +81,9 @@ function isRecipeStep(value: unknown): value is RecipeStep {
       ([kind, amount]) =>
         isEquipment(kind) && isNonnegativeInteger(amount) && amount > 0,
     ) &&
-    isStringList(value.depends_on)
+    isStringList(value.depends_on) &&
+    (value.immediate_followup === undefined ||
+      typeof value.immediate_followup === "string")
   );
 }
 
@@ -144,19 +147,34 @@ export function stepEnd(step: PlannedStep) {
 
 export class PlanRequestError extends Error {}
 
+const planRequestTimeout = 5000;
+
 async function postPlan(path: string, data: object, signal: AbortSignal) {
-  const response = await fetch(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-  });
-  const value: unknown = await response.json();
-  if (!response.ok && isRecord(value) && typeof value.message === "string") {
-    throw new PlanRequestError(value.message);
+  // AbortSignal.any и AbortSignal.timeout нет в Safari до 17.4,
+  // поэтому сигналы объединяются вручную.
+  const request = new AbortController();
+  const abort = () => request.abort();
+  if (signal.aborted) abort();
+  signal.addEventListener("abort", abort);
+  const timeout = window.setTimeout(abort, planRequestTimeout);
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      signal: request.signal,
+    });
+    const value: unknown = await response.json();
+    if (!response.ok && isRecord(value) && typeof value.message === "string") {
+      throw new PlanRequestError(value.message);
+    }
+    if (!response.ok || !isPlan(value))
+      throw new Error("Invalid plan response");
+    return value;
+  } finally {
+    window.clearTimeout(timeout);
+    signal.removeEventListener("abort", abort);
   }
-  if (!response.ok || !isPlan(value)) throw new Error("Invalid plan response");
-  return value;
 }
 
 export function createPlan(

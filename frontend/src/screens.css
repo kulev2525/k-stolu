@@ -90,6 +90,53 @@
   gap: 10px;
 }
 
+.form-stage + .form-stage {
+  margin-top: 4px;
+}
+
+.form-stage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 84px;
+  align-items: start;
+  gap: 10px;
+}
+
+.form-choice {
+  display: flex;
+  margin-top: 8px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.form-choice button {
+  flex: 1;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.form-choice button[aria-pressed="true"] {
+  background: white;
+  color: var(--accent);
+  box-shadow: 0 1px 4px #18351e24;
+}
+
+.form-total {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+
 .form-equipment {
   min-width: 0;
   margin: 16px 0 0;
@@ -344,6 +391,10 @@
   font-size: 18px;
 }
 
+.cook-next .cook-done {
+  min-height: 52px;
+}
+
 .cook-current .cook-primary:hover:not(:disabled) {
   background: white;
 }
@@ -385,10 +436,45 @@
   gap: 8px;
 }
 
+.cook-custom {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 6px;
+}
+
+.cook-custom .icon-button {
+  width: 48px;
+  min-height: 48px;
+  color: var(--ink);
+}
+
+.cook-custom .icon-button:disabled {
+  color: var(--faint);
+}
+
+.cook-custom .button {
+  padding-inline: 12px;
+}
+
+.cook-custom output {
+  flex: 0 1 4em;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .cook-extend .button,
 .cook-early {
   min-height: 48px;
   color: var(--ink);
+}
+
+/* N3: все кнопки управления готовкой не ниже 48 px */
+.cook-controls .button:not(.cook-primary),
+.cook-background-body .button:not(.cook-primary) {
+  min-height: 48px;
 }
 
 .cook-early {
@@ -424,6 +510,26 @@
 
 .cook-background summary {
   flex-wrap: wrap;
+}
+
+.cook-background-step {
+  display: block;
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+
+.cook-duration {
+  margin-top: 8px;
+  font-size: 18px;
+}
+
+.cook-current .cook-duration {
+  color: #e2eadd;
+}
+
+.cook-current .cook-duration strong {
+  color: white;
 }
 
 .cook-background-bar {
@@ -470,7 +576,7 @@
 }
 
 .cook-next p {
-  margin-top: 4px;
+  margin-top: 6px;
   font-size: 18px;
   line-height: 1.4;
 }

@@ -1,4 +1,4 @@
-name: Static checks
+name: Quality checks
 
 on:
   push:
@@ -32,11 +32,16 @@ jobs:
         run: python -m ruff format --check backend
       - name: Backend tests
         run: python -m pytest backend/tests
+      - name: Python dependency audit
+        run: python -m pip_audit -r backend/requirements-dev.txt
       - name: Install frontend dependencies
         run: npm ci
         working-directory: frontend
       - name: ESLint
         run: npm run lint
+        working-directory: frontend
+      - name: Frontend tests
+        run: npm test
         working-directory: frontend
       - name: Build frontend
         run: npm run build

@@ -111,6 +111,32 @@ def test_validator_rejects_overlap_of_active_steps_and_shortened_durations():
     )
 
 
+def test_validator_rejects_waiting_after_a_step_with_an_immediate_followup():
+    beans = Recipe(
+        id="beans",
+        name="Фасоль",
+        steps=[
+            Step(id="cook", duration_seconds=10, active=False, immediate_followup="drain"),
+            Step(id="drain", duration_seconds=5, active=True, depends_on=["cook"]),
+        ],
+    )
+    salad = Recipe(
+        id="salad",
+        name="Салат",
+        steps=[Step(id="prep", duration_seconds=10, active=True)],
+    )
+    problem = PlanningProblem([beans, salad], {})
+    on_time = {
+        ("beans", "cook"): Interval(0, 10),
+        ("beans", "drain"): Interval(10, 15),
+        ("salad", "prep"): Interval(0, 10),
+    }
+
+    assert PlanValidator.check(problem, on_time)
+    delayed = on_time | {("beans", "drain"): Interval(11, 16)}
+    assert not PlanValidator.check(problem, delayed)
+
+
 def test_reports_missing_quantity_instead_of_changing_recipe():
     problem = PlanningProblem(
         [

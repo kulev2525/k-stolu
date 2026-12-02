@@ -2,7 +2,7 @@ import { ArrowRight, ChevronDown, Clock3, Plus, Search, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { isFinished } from "./cookingSession";
 import { CookingNow } from "./CookingNow";
-import { CustomDishForm } from "./CustomDishForm";
+import { CustomDishForm, SavedDishTemperature } from "./CustomDishForm";
 import { DinnerComplete } from "./DinnerComplete";
 import { DinnerPlan } from "./DinnerPlan";
 import { KitchenSettings, loadKitchen } from "./KitchenSettings";
@@ -12,6 +12,7 @@ import {
   loadCustomDishes,
   phases,
   saveCustomDishes,
+  stageMinutes,
 } from "./customDishes";
 import type { CustomDish } from "./customDishes";
 import { DinnerPlate } from "./Plate";
@@ -139,19 +140,29 @@ export function App() {
     searchInput.current?.focus();
   }
 
-  function addDish(dish: CustomDish) {
-    const next = [dish, ...customDishes];
+  function storeDishes(next: CustomDish[]) {
     try {
       saveCustomDishes(next);
     } catch {
       return false;
     }
     setCustomDishes(next);
+    return true;
+  }
+
+  function addDish(dish: CustomDish) {
+    if (!storeDishes([dish, ...customDishes])) return false;
     setSearch("");
     setOpened(dish.id);
     setView("catalog");
     requestAnimationFrame(() => customButton.current?.focus());
     return true;
+  }
+
+  function updateDish(dish: CustomDish) {
+    return storeDishes(
+      customDishes.map((item) => (item.id === dish.id ? dish : item)),
+    );
   }
 
   function newDinner() {
@@ -222,7 +233,15 @@ export function App() {
     <header className="site-header">
       <div className="shell header-content">
         <span className="wordmark">К столу</span>
-        <KitchenSettings profile={kitchen} onSave={saveKitchen} />
+        <KitchenSettings
+          profile={kitchen}
+          dinnerKitchen={
+            view === "cooking" || view === "session-plan"
+              ? session?.kitchen
+              : undefined
+          }
+          onSave={saveKitchen}
+        />
       </div>
     </header>
   );
@@ -250,12 +269,9 @@ export function App() {
         {header}
         <DinnerPlan
           plan={plan}
-          startedAt={reviewedSession?.startedAt}
-          targetServingAt={reviewedSession?.targetServingAt}
+          session={reviewedSession}
           servingInput={servingInput}
           onServingInput={setServingInput}
-          example={reviewedSession?.example}
-          updating={reviewedSession?.needsPlan}
           actionLabel={
             reviewedSession
               ? "Продолжить готовку"
@@ -263,22 +279,21 @@ export function App() {
                 ? "Начать новый ужин"
                 : "Начать готовку"
           }
-          onCook={(target) => {
+          onCook={async (target) => {
+            if (
+              !reviewedSession &&
+              session &&
+              !isFinished(session) &&
+              !window.confirm("Завершить текущую готовку и начать новый ужин?")
+            ) {
+              return;
+            }
+            enableTimerSound();
             if (!reviewedSession) {
-              if (
-                session &&
-                !isFinished(session) &&
-                !window.confirm(
-                  "Завершить текущую готовку и начать новый ужин?",
-                )
-              ) {
-                return;
-              }
-              cooking.start(plan, kitchen, target);
+              if (!(await cooking.start(plan, kitchen, target))) return;
               setServingInput(null);
               setPreview(null);
             }
-            enableTimerSound();
             setView("cooking");
           }}
           onBack={backToCatalog}
@@ -425,6 +440,10 @@ export function App() {
                   const isOpen = opened === recipe.id;
                   const detailsId = `details-${recipe.id}`;
                   const custom = isCustomDish(recipe) ? recipe : null;
+                  const needsTemperature =
+                    custom !== null &&
+                    custom.equipment.includes("oven") &&
+                    custom.temperature_celsius === undefined;
                   return (
                     <li
                       className={`recipe-item${added ? ` is-selected dish-tone-${color}` : ""}`}
@@ -436,7 +455,9 @@ export function App() {
                           type="button"
                           aria-pressed={added}
                           disabled={
-                            !!missing || (!added && count >= maximumDishes)
+                            !!missing ||
+                            needsTemperature ||
+                            (!added && count >= maximumDishes)
                           }
                           onClick={() => toggleRecipe(recipe)}
                         >
@@ -452,6 +473,11 @@ export function App() {
                             </span>
                             {missing && (
                               <span className="recipe-missing">{missing}</span>
+                            )}
+                            {needsTemperature && (
+                              <span className="recipe-missing">
+                                Укажите температуру духовки
+                              </span>
                             )}
                           </span>
                         </button>
@@ -470,6 +496,12 @@ export function App() {
                           />
                         </button>
                       </div>
+                      {needsTemperature && (
+                        <SavedDishTemperature
+                          dish={custom}
+                          onSave={updateDish}
+                        />
+                      )}
                       {isOpen && (
                         <div className="recipe-details" id={detailsId}>
                           {custom ? (
@@ -478,9 +510,23 @@ export function App() {
                                 Своё блюдо · руками {recipe.active_minutes} мин
                               </p>
                               <ol className="custom-phases">
+                                {custom.stages &&
+                                  custom.stages.preheat_minutes > 0 && (
+                                    <li>
+                                      <strong>
+                                        Разогрев духовки,{" "}
+                                        {custom.stages.preheat_minutes}
+                                        {"\u00a0"}мин
+                                      </strong>
+                                    </li>
+                                  )}
                                 {phases.map(({ id, label }) => (
                                   <li key={id}>
-                                    <strong>{label}</strong>
+                                    <strong>
+                                      {label}
+                                      {custom.stages &&
+                                        `, ${stageMinutes(custom.stages, id)}\u00a0мин`}
+                                    </strong>
                                     <span>{custom.instructions[id]}</span>
                                   </li>
                                 ))}

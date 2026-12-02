@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from backend.main import app
+from backend.main import MAX_BODY_BYTES, app
 from fastapi.testclient import TestClient
 
 client = TestClient(app)
@@ -34,6 +34,45 @@ def test_builds_plan_for_selected_recipes_and_explains_oven_order():
     assert any(step["can_start"] and step["start_seconds"] == 0 for step in plan["steps"])
 
 
+def test_one_pan_stays_reserved_until_zucchini_are_plated():
+    response = make_plan("fried-zucchini", "cheese-omelette")
+
+    assert response.status_code == 200
+    steps = {(step["recipe_id"], step["id"]): step for step in response.json()["steps"]}
+    fry = steps["fried-zucchini", "fry"]
+    plate = steps["fried-zucchini", "season"]
+    heat_pan = steps["cheese-omelette", "heat-pan"]
+    fold = steps["cheese-omelette", "fold"]
+
+    assert (
+        plate["start_seconds"] + plate["duration_seconds"] <= heat_pan["start_seconds"]
+        or fold["start_seconds"] + fold["duration_seconds"] <= fry["start_seconds"]
+    )
+
+
+@pytest.mark.parametrize("burners", [1, 4])
+def test_beans_are_drained_immediately_in_a_dinner_with_other_active_steps(burners):
+    response = make_plan(
+        "fried-zucchini",
+        "cheese-omelette",
+        "lemon-dill-green-beans",
+        kitchen={**KITCHEN, "burners": burners},
+    )
+
+    assert response.status_code == 200
+    beans = {
+        step["id"]: step
+        for step in response.json()["steps"]
+        if step["recipe_id"] == "lemon-dill-green-beans"
+    }
+    add = beans["add-beans"]
+    cook = beans["cook-beans"]
+    drain = beans["drain-beans"]
+    assert cook["start_seconds"] == add["start_seconds"] + add["duration_seconds"]
+    assert drain["start_seconds"] == cook["start_seconds"] + cook["duration_seconds"]
+    assert beans["serve"]["start_seconds"] >= drain["start_seconds"] + drain["duration_seconds"]
+
+
 def test_returns_specific_errors_for_missing_equipment_and_unknown_recipe():
     unavailable = make_plan("roasted-broccoli", "buckwheat", kitchen={**KITCHEN, "oven": False})
     assert unavailable.status_code == 409
@@ -63,6 +102,7 @@ def test_expands_saved_custom_dish_and_preserves_total_and_active_time(active):
                     "total_minutes": 20,
                     "active_minutes": active,
                     "equipment": ["oven"],
+                    "temperature_celsius": 180,
                     "instructions": {"prep": "Подготовить", "cook": "Печь", "serve": "Подать"},
                 },
             ],
@@ -71,11 +111,149 @@ def test_expands_saved_custom_dish_and_preserves_total_and_active_time(active):
     )
     assert response.status_code == 200
     steps = response.json()["recipes"][1]["steps"]
-    assert [step["id"] for step in steps] == ["prep", "cook", "serve"]
-    assert [step["depends_on"] for step in steps] == [[], ["prep"], ["cook"]]
+    if active:
+        assert [step["id"] for step in steps] == ["prep", "cook", "serve"]
+        assert [step["depends_on"] for step in steps] == [[], ["prep"], ["cook"]]
+    else:
+        # Без работы руками подготовка и подача не превращаются в пустые шаги.
+        assert [step["id"] for step in steps] == ["cook"]
+        assert steps[0]["depends_on"] == []
+    assert all(step["duration_seconds"] > 0 for step in steps)
     assert sum(step["duration_seconds"] for step in steps) == 1200
     assert sum(step["duration_seconds"] for step in steps if step["active"]) == active * 60
-    assert steps[1]["equipment"] == {"oven": 1}
+    cook = next(step for step in steps if step["id"] == "cook")
+    assert cook["equipment"] == {"oven": 1}
+
+
+def plan_with_stages(stages, equipment=("oven",), **extra):
+    return client.post(
+        "/api/plans",
+        json={
+            "dishes": [
+                {"type": "catalog", "id": "greek-salad"},
+                {
+                    "type": "custom",
+                    "id": "custom:one",
+                    "name": "Моё блюдо",
+                    "total_minutes": 60,
+                    "active_minutes": 20,
+                    "equipment": list(equipment),
+                    "instructions": {"prep": "Подготовить", "cook": "Печь", "serve": "Подать"},
+                    "stages": None
+                    if stages is None
+                    else {
+                        "prep_minutes": 10,
+                        "cook_minutes": 30,
+                        "cook_active": False,
+                        "serve_minutes": 2,
+                        **stages,
+                    },
+                    **extra,
+                },
+            ],
+            "kitchen": KITCHEN,
+        },
+    )
+
+
+def test_custom_dish_stages_set_exact_durations_and_preheat_runs_alongside_prep():
+    response = plan_with_stages({"preheat_minutes": 12}, temperature_celsius=180)
+
+    assert response.status_code == 200
+    plan = response.json()
+    steps = {step["id"]: step for step in plan["recipes"][1]["steps"]}
+    assert {key: step["duration_seconds"] for key, step in steps.items()} == {
+        "turn-on-oven": 30,
+        "preheat": 720,
+        "prep": 600,
+        "load": 60,
+        "cook": 1800,
+        "serve": 120,
+    }
+    assert [key for key, step in steps.items() if not step["active"]] == ["preheat", "cook"]
+    assert steps["turn-on-oven"]["name"] == "Включить духовку на 180 °C"
+    assert steps["load"]["depends_on"] == ["preheat", "prep"]
+    assert steps["cook"]["depends_on"] == ["load"]
+    planned = {s["id"]: s for s in plan["steps"] if s["recipe_id"] == "custom:one"}
+    preheat_end = planned["preheat"]["start_seconds"] + 720
+    assert planned["prep"]["start_seconds"] < preheat_end <= planned["load"]["start_seconds"]
+
+
+def test_custom_dish_stages_skip_empty_steps_and_allow_hands_on_cooking():
+    response = plan_with_stages(
+        {"prep_minutes": 0, "serve_minutes": 0, "cook_active": True}, equipment=["burner", "pan"]
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recipes"][1]["steps"] == [
+        {
+            "id": "cook",
+            "name": "Печь",
+            "duration_seconds": 1800,
+            "active": True,
+            "temperature_celsius": None,
+            "equipment": {"burner": 1, "pan": 1},
+            "depends_on": [],
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stages", "equipment"),
+    [
+        ({"cook_minutes": 0}, ["oven"]),
+        ({"prep_minutes": -1}, ["oven"]),
+        ({"serve_minutes": 1.5}, ["oven"]),
+        ({"cook_active": "yes"}, ["oven"]),
+        ({"preheat_minutes": 10}, ["burner"]),
+    ],
+)
+def test_rejects_invalid_custom_dish_stages(stages, equipment):
+    extra = {"temperature_celsius": 180} if "oven" in equipment else {}
+    response = plan_with_stages(stages, equipment=equipment, **extra)
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_input"
+
+
+@pytest.mark.parametrize(
+    ("stages", "extra"),
+    [({"preheat_minutes": 10}, {}), ({}, {"temperature_celsius": None}), (None, {})],
+)
+def test_custom_oven_dish_requires_a_temperature_with_or_without_preheat(stages, extra):
+    response = plan_with_stages(stages, **extra)
+
+    assert response.status_code == 422
+    assert response.json()["message"] == "Укажите температуру духовки для блюда."
+
+
+def test_recalculates_saved_custom_oven_steps_without_a_temperature():
+    plan = plan_with_stages({"prep_minutes": 0, "serve_minutes": 0}, temperature_celsius=180).json()
+    cook = plan["recipes"][1]["steps"][0]
+    cook["temperature_celsius"] = None
+    start = datetime(2026, 11, 20, 10, tzinfo=UTC)
+    response = client.post(
+        "/api/plans/recalc",
+        json={
+            "recipes": plan["recipes"],
+            "kitchen": KITCHEN,
+            "started_at": start.isoformat(),
+            "now": (start + timedelta(minutes=1)).isoformat(),
+            "progress": [
+                {
+                    "recipe_id": "custom:one",
+                    "id": "cook",
+                    "started_at": start.isoformat(),
+                    "expected_end_at": (start + timedelta(minutes=30)).isoformat(),
+                    "completed_at": None,
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recipes"][1]["steps"] == [cook]
+    step = next(s for s in response.json()["steps"] if s["recipe_id"] == "custom:one")
+    assert step["start_seconds"] == 0 and step["duration_seconds"] == 1800
 
 
 def test_recalculation_uses_snapshot_and_preserves_actual_start_and_finish():
@@ -118,6 +296,56 @@ def test_recalculation_uses_snapshot_and_preserves_actual_start_and_finish():
     assert steps["buckwheat", "boil"]["duration_seconds"] == 600
     assert steps["buckwheat", "simmer"]["start_seconds"] >= 750
     assert not steps["buckwheat", "simmer"]["can_start"]
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_recalculation_drains_beans_after_confirmation_of_an_extended_timer(confirmed):
+    recipe_id = "lemon-dill-green-beans"
+    plan = make_plan(recipe_id, "greek-salad").json()
+    steps = {step["id"]: step for step in plan["steps"] if step["recipe_id"] == recipe_id}
+    start = datetime(2026, 11, 20, 10, tzinfo=UTC)
+
+    def at(seconds):
+        return (start + timedelta(seconds=seconds)).isoformat()
+
+    progress = []
+    for step_id in ("heat-water", "wait-for-boil", "trim-beans", "add-beans", "cook-beans"):
+        step = steps[step_id]
+        began = step["start_seconds"]
+        end = began + step["duration_seconds"]
+        progress.append(
+            {
+                "recipe_id": recipe_id,
+                "id": step_id,
+                "started_at": at(began),
+                "expected_end_at": at(end),
+                "completed_at": at(end),
+            }
+        )
+    cook = steps["cook-beans"]
+    extended_end = cook["start_seconds"] + cook["duration_seconds"] + 120
+    now = extended_end + 10
+    progress[-1]["expected_end_at"] = at(extended_end)
+    progress[-1]["completed_at"] = at(now) if confirmed else None
+    response = client.post(
+        "/api/plans/recalc",
+        json={
+            "recipes": plan["recipes"],
+            "kitchen": KITCHEN,
+            "started_at": at(0),
+            "now": at(now),
+            "progress": progress,
+        },
+    )
+
+    assert response.status_code == 200
+    drain = next(
+        step
+        for step in response.json()["steps"]
+        if step["recipe_id"] == recipe_id and step["id"] == "drain-beans"
+    )
+    assert drain["can_start"] == confirmed
+    assert drain["start_seconds"] == now + (0 if confirmed else 1)
 
 
 def test_synchronization_is_preserved_after_starting_and_extending_first_step():
@@ -207,3 +435,42 @@ def test_rejects_invalid_recipe_snapshots(duration):
 
     assert response.status_code == 422
     assert response.json()["code"] == "invalid_input"
+
+
+def test_rejects_too_long_ingredient_in_recipe_snapshot():
+    plan = make_plan("buckwheat", "fried-zucchini").json()
+    plan["recipes"][0]["ingredients"] = ["г" * 201]
+    at = datetime(2026, 11, 20, 10, tzinfo=UTC).isoformat()
+
+    response = client.post(
+        "/api/plans/recalc",
+        json={
+            "recipes": plan["recipes"],
+            "kitchen": KITCHEN,
+            "started_at": at,
+            "now": at,
+            "progress": [],
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_input"
+
+
+def test_rejects_oversized_and_unsized_request_bodies():
+    oversized = client.post(
+        "/api/plans",
+        content=b" " * (MAX_BODY_BYTES + 1),
+        headers={"Content-Type": "application/json"},
+    )
+    assert oversized.status_code == 413
+    assert oversized.json()["code"] == "request_too_large"
+
+    def chunks():
+        yield b"{}"
+
+    unsized = client.post(
+        "/api/plans", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+    assert unsized.status_code == 411
+    assert unsized.json()["code"] == "length_required"
