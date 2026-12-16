@@ -236,7 +236,7 @@ export function useCooking() {
   }
 
   function leave() {
-    void commit((current) =>
+    return commit((current) =>
       current?.startedAt === session?.startedAt ? null : current,
     );
   }

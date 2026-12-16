@@ -1,4 +1,11 @@
-import { ArrowLeft, Check, ChevronDown, Minus, Plus } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  CircleStop,
+  Minus,
+  Plus,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { cookingStepsAt, dishLabel, plannedStart } from "./cookingSession";
@@ -176,6 +183,7 @@ export function CookingNow({
   onRetry,
   onAction,
   onBack,
+  onStop,
 }: {
   session: CookingSession;
   storageError: boolean;
@@ -183,6 +191,7 @@ export function CookingNow({
   onRetry: () => void;
   onAction: (action: CookingAction, now: number) => void;
   onBack: () => void;
+  onStop: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const lastAction = useRef(-Infinity);
@@ -517,6 +526,23 @@ export function CookingNow({
           <ArrowLeft size={18} aria-hidden="true" />К плану
         </button>
         <KeepScreenOn sessionId={session.startedAt} />
+        <button
+          className="button cook-stop"
+          type="button"
+          onKeyDown={blockRepeat}
+          onClick={() => {
+            if (
+              window.confirm(
+                "Прервать готовку и вернуться в каталог? Все таймеры остановятся. Продолжить этот ужин будет нельзя.",
+              )
+            ) {
+              onStop();
+            }
+          }}
+        >
+          <CircleStop size={18} aria-hidden="true" />
+          Прервать готовку
+        </button>
       </div>
       {storageError && (
         <p className="session-storage-error" role="alert">

@@ -193,6 +193,7 @@
 
 .cook-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -201,6 +202,11 @@
 
 .cook-toolbar .plan-back {
   margin: 0;
+}
+
+.cook-stop {
+  min-height: 48px;
+  color: var(--danger);
 }
 
 .wake-control {
@@ -719,6 +725,10 @@
   .cook-toolbar .plan-back {
     padding-inline: 10px 12px;
     font-size: 14px;
+  }
+
+  .cook-stop {
+    width: 100%;
   }
 
   .result-summary .dinner-stats div:last-child {

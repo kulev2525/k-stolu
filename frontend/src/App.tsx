@@ -1,9 +1,10 @@
 import { ArrowRight, ChevronDown, Clock3, Plus, Search, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isFinished } from "./cookingSession";
 import { CookingNow } from "./CookingNow";
 import { CustomDishForm, SavedDishTemperature } from "./CustomDishForm";
 import { DinnerComplete } from "./DinnerComplete";
+import { emptyDinner, loadDinnerDraft, saveDinnerDraft } from "./dinnerDraft";
 import { DinnerPlan } from "./DinnerPlan";
 import { KitchenSettings, loadKitchen } from "./KitchenSettings";
 import type { KitchenProfile } from "./KitchenSettings";
@@ -17,7 +18,6 @@ import {
 import type { CustomDish } from "./customDishes";
 import { DinnerPlate } from "./Plate";
 import { createPlan, PlanRequestError } from "./plans";
-import type { Plan } from "./plans";
 import { enableTimerSound } from "./timerSound";
 import { useCatalog } from "./useCatalog";
 import type { Equipment, Recipe } from "./useCatalog";
@@ -54,20 +54,20 @@ type View = "catalog" | "custom" | "plan" | "session-plan" | "cooking";
 
 export function App() {
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<{ recipe: Recipe; color: number }[]>(
-    [],
-  );
   const [dinnerExpanded, setDinnerExpanded] = useState(false);
   const [kitchen, setKitchen] = useState(loadKitchen);
   const [customDishes, setCustomDishes] = useState(loadCustomDishes);
   const [opened, setOpened] = useState<string | null>(null);
   const cooking = useCooking();
   const { session, storageError } = cooking;
-  const [view, setView] = useState<View>(() =>
-    session ? "cooking" : "catalog",
+  const hasSession = session !== null;
+  const [draft, setDraft] = useState(() =>
+    hasSession ? emptyDinner : loadDinnerDraft(kitchen),
   );
-  const [preview, setPreview] = useState<Plan | null>(null);
-  const [servingInput, setServingInput] = useState<string | null>(null);
+  const { selected, preview, servingInput } = draft;
+  const [view, setView] = useState<View>(
+    hasSession ? "cooking" : preview ? "plan" : "catalog",
+  );
   const [isPlanning, setIsPlanning] = useState(false);
   const [planError, setPlanError] = useState("");
   const request = useRef<AbortController | null>(null);
@@ -77,6 +77,11 @@ export function App() {
   const catalogTitle = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const { catalog, retry } = useCatalog(search);
+
+  useEffect(() => {
+    saveDinnerDraft(hasSession ? emptyDinner : draft, kitchen);
+  }, [draft, kitchen, hasSession]);
+
   const count = selected.length;
   const longest = Math.max(
     0,
@@ -96,15 +101,16 @@ export function App() {
 
   function toggleRecipe(recipe: Recipe) {
     cancelPlanRequest();
-    setSelected((current) => {
-      if (current.some((item) => item.recipe.id === recipe.id)) {
-        return current.filter((item) => item.recipe.id !== recipe.id);
-      }
-      const color = [1, 2, 3].find(
-        (slot) => !current.some((item) => item.color === slot),
-      );
-      return color ? [...current, { recipe, color }] : current;
-    });
+    const remaining = selected.filter((item) => item.recipe.id !== recipe.id);
+    if (remaining.length < count) {
+      setDraft({ ...draft, selected: remaining });
+      return;
+    }
+    const color = [1, 2, 3].find(
+      (slot) => !selected.some((item) => item.color === slot),
+    );
+    if (color)
+      setDraft({ ...draft, selected: [...selected, { recipe, color }] });
   }
 
   function removeFromDinner(recipe: Recipe, slot: number) {
@@ -129,9 +135,12 @@ export function App() {
   function saveKitchen(profile: KitchenProfile) {
     cancelPlanRequest();
     setKitchen(profile);
-    setSelected((current) =>
-      current.filter(({ recipe }) => !missingEquipment(recipe, profile)),
-    );
+    setDraft({
+      ...draft,
+      selected: selected.filter(
+        ({ recipe }) => !missingEquipment(recipe, profile),
+      ),
+    });
     if (view === "plan") backToCatalog();
   }
 
@@ -165,11 +174,10 @@ export function App() {
     );
   }
 
-  function newDinner() {
-    cooking.leave();
-    setServingInput(null);
+  async function newDinner() {
+    if (!(await cooking.leave())) return;
+    setDraft(emptyDinner);
     setDinnerExpanded(false);
-    setSelected([]);
     setSearch("");
     setOpened(null);
     setView("catalog");
@@ -177,7 +185,7 @@ export function App() {
   }
 
   function backToCatalog() {
-    setPreview(null);
+    setDraft((current) => ({ ...current, preview: null }));
     setView("catalog");
     requestAnimationFrame(() =>
       (selected.length >= minimumDishes
@@ -207,11 +215,14 @@ export function App() {
         controller.signal,
       );
       if (controller.signal.aborted) return;
-      setPreview({
-        ...plan,
-        dishColors: Object.fromEntries(
-          selected.map(({ recipe, color }) => [recipe.id, color]),
-        ),
+      setDraft({
+        ...draft,
+        preview: {
+          ...plan,
+          dishColors: Object.fromEntries(
+            selected.map(({ recipe, color }) => [recipe.id, color]),
+          ),
+        },
       });
       setView("plan");
     } catch (error) {
@@ -271,7 +282,9 @@ export function App() {
           plan={plan}
           session={reviewedSession}
           servingInput={servingInput}
-          onServingInput={setServingInput}
+          onServingInput={(value) =>
+            setDraft({ ...draft, servingInput: value })
+          }
           actionLabel={
             reviewedSession
               ? "Продолжить готовку"
@@ -291,8 +304,7 @@ export function App() {
             enableTimerSound();
             if (!reviewedSession) {
               if (!(await cooking.start(plan, kitchen, target))) return;
-              setServingInput(null);
-              setPreview(null);
+              setDraft({ ...emptyDinner, selected });
             }
             setView("cooking");
           }}
@@ -321,6 +333,7 @@ export function App() {
             onRetry={cooking.retryPlan}
             onAction={cooking.act}
             onBack={() => setView("session-plan")}
+            onStop={newDinner}
           />
         )}
       </>
