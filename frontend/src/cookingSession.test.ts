@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   cookingStepsAt,
   decodeCooking,
@@ -8,6 +8,7 @@ import {
   updateCooking,
 } from "./cookingSession";
 import type { CookingSession } from "./cookingSession";
+import { cookingStorageKey, saveCooking } from "./cookingStorage";
 import { exampleKitchen, examplePlan } from "./planExample";
 import { stepKey } from "./plans";
 import type { Plan } from "./plans";
@@ -171,6 +172,36 @@ describe("сохранение и восстановление сессии (F13
 });
 
 describe("завершение ужина", () => {
+  it("после прерывания не восстанавливает таймеры даже при наличии старой демосессии", () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+    });
+    try {
+      data.set(
+        "k-stolu:demo-cooking:v1",
+        JSON.stringify({
+          startedAt: start,
+          timers: [
+            { startedAt: start, endsAt: start + minute, completedAt: null },
+          ],
+          actions: 0,
+          feedback: null,
+        }),
+      );
+      const reload = () =>
+        decodeCooking(localStorage.getItem(cookingStorageKey));
+      expect(reload()?.example).toBe(true);
+      saveCooking(begin());
+      expect(reload()?.timers[rinse]).toBeDefined();
+      saveCooking(null);
+      expect(reload()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("считает ужин законченным, когда подтверждены все шаги", () => {
     const at = new Date(start).toISOString();
     const timers = Object.fromEntries(
