@@ -34,6 +34,32 @@ def test_builds_plan_for_selected_recipes_and_explains_oven_order():
     assert any(step["can_start"] and step["start_seconds"] == 0 for step in plan["steps"])
 
 
+@pytest.mark.parametrize(
+    "ids",
+    [
+        ("mashed-potatoes", "chicken-cutlets", "cucumber-tomato-salad"),
+        ("basmati-rice", "baked-cod", "fried-mushrooms"),
+        ("chicken-noodle-soup", "grilled-cheese"),
+        ("syrniki", "baked-apples"),
+    ],
+)
+def test_dinner_plans_with_new_dishes(ids):
+    response = make_plan(*ids)
+    assert response.status_code == 200
+    plan = response.json()
+    steps = {(step["recipe_id"], step["id"]): step for step in plan["steps"]}
+    assert {key[0] for key in steps} == set(ids)
+    for recipe in plan["recipes"]:
+        for step in recipe["steps"]:
+            current = steps[recipe["id"], step["id"]]
+            assert current["name"]
+            if followup := step.get("immediate_followup"):
+                check = steps[recipe["id"], followup]
+                assert (
+                    check["start_seconds"] == current["start_seconds"] + current["duration_seconds"]
+                )
+
+
 def test_one_pan_stays_reserved_until_zucchini_are_plated():
     response = make_plan("fried-zucchini", "cheese-omelette")
 
