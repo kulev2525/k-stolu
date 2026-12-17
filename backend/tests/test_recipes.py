@@ -25,6 +25,16 @@ def test_lists_all_recipes():
         {"id": "roasted-broccoli", "name": "Запечённая брокколи с лимоном"},
         {"id": "lemon-dill-green-beans", "name": "Стручковая фасоль с лимоном и укропом"},
         {"id": "boiled-dumplings", "name": "Пельмени варёные"},
+        {"id": "mashed-potatoes", "name": "Картофельное пюре"},
+        {"id": "chicken-cutlets", "name": "Куриные котлеты на сковороде"},
+        {"id": "cucumber-tomato-salad", "name": "Салат из огурцов и помидоров"},
+        {"id": "basmati-rice", "name": "Рассыпчатый рис басмати"},
+        {"id": "baked-cod", "name": "Треска в духовке с лимоном"},
+        {"id": "fried-mushrooms", "name": "Жареные шампиньоны с луком"},
+        {"id": "chicken-noodle-soup", "name": "Куриный суп с вермишелью"},
+        {"id": "syrniki", "name": "Сырники из творога"},
+        {"id": "grilled-cheese", "name": "Горячий бутерброд с сыром"},
+        {"id": "baked-apples", "name": "Яблоки с корицей в духовке"},
     ]
 
 
