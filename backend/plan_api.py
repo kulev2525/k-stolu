@@ -18,6 +18,7 @@ from .domain.recipes import (
     DishName,
     Equipment,
     Identifier,
+    Ingredient,
     Instruction,
     Recipe,
     Step,
@@ -67,6 +68,7 @@ class CustomDish(BaseModel):
     type: Literal["custom"]
     id: Identifier
     name: DishName
+    ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
     total_minutes: int = Field(strict=True, ge=1, le=MAX_STEP_SECONDS // 60)
     active_minutes: int = Field(strict=True, ge=0, le=MAX_STEP_SECONDS // 60)
     equipment: list[Equipment] = Field(max_length=4)
@@ -84,6 +86,21 @@ class CustomDish(BaseModel):
             raise ValueError("Температуру можно указать для блюда в духовке.")
         if self.stages and self.stages.preheat_minutes and "oven" not in self.equipment:
             raise ValueError("Разогрев можно указать для блюда в духовке.")
+        if self.stages:
+            stage = self.stages
+            # Подготовка идёт одновременно с разогревом. Для пассивной готовки
+            # в уже разогретой духовке учитываем время на загрузку блюда.
+            duration = 60 * (
+                max(stage.preheat_minutes, stage.prep_minutes)
+                + stage.cook_minutes
+                + stage.serve_minutes
+            )
+            if stage.preheat_minutes:
+                duration += TURN_ON_OVEN_SECONDS
+                if not stage.cook_active:
+                    duration += LOAD_OVEN_SECONDS
+            if duration > MAX_STEP_SECONDS:
+                raise ValueError("Общее время приготовления блюда не должно превышать сутки.")
         return self
 
     def staged_recipe(self, stages: Stages) -> Recipe:
@@ -153,7 +170,7 @@ class CustomDish(BaseModel):
                     depends_on=["cook"],
                 )
             )
-        return Recipe(id=self.id, name=self.name, steps=steps)
+        return Recipe(id=self.id, name=self.name, ingredients=self.ingredients, steps=steps)
 
     def to_recipe(self) -> Recipe:
         if self.stages:
@@ -195,7 +212,7 @@ class CustomDish(BaseModel):
                     depends_on=["cook"],
                 )
             )
-        return Recipe(id=self.id, name=self.name, steps=steps)
+        return Recipe(id=self.id, name=self.name, ingredients=self.ingredients, steps=steps)
 
 
 DishChoice = Annotated[CatalogDish | CustomDish, Field(discriminator="type")]

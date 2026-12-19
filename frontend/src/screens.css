@@ -14,6 +14,15 @@
   color: var(--accent);
 }
 
+.draft-resume {
+  width: 100%;
+  margin-top: 12px;
+  padding-block: 10px;
+  border-radius: var(--radius);
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 .custom-phases {
   display: grid;
   gap: 6px;
@@ -179,6 +188,13 @@
 
 .form-actions {
   grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.form-actions [role="alert"] {
+  width: 100%;
 }
 
 .form-actions .primary-button,

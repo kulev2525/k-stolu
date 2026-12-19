@@ -182,6 +182,28 @@ def plan_with_stages(stages, equipment=("oven",), **extra):
     )
 
 
+@pytest.mark.parametrize("stages", [None, {}])
+def test_custom_dish_preserves_ingredients(stages):
+    response = plan_with_stages(stages, equipment=[], ingredients=[" Яблоко, 1 шт. ", "Корица"])
+    assert response.status_code == 200
+    recipe = next(r for r in response.json()["recipes"] if r["id"] == "custom:one")
+    assert recipe["ingredients"] == ["Яблоко, 1 шт.", "Корица"]
+
+
+@pytest.mark.parametrize("ingredients", [[" "], ["я" * 201], ["Соль"] * 101])
+def test_custom_dish_rejects_invalid_ingredients(ingredients):
+    assert plan_with_stages({}, equipment=[], ingredients=ingredients).status_code == 422
+
+
+def test_custom_dish_duration_limit_includes_turning_on_and_loading_oven():
+    stages = {"preheat_minutes": 10, "prep_minutes": 10, "serve_minutes": 0}
+    within_limit = plan_with_stages({**stages, "cook_minutes": 1428}, temperature_celsius=180)
+    assert within_limit.status_code == 200
+    too_long = plan_with_stages({**stages, "cook_minutes": 1429}, temperature_celsius=180)
+    assert too_long.status_code == 422
+    assert "сутки" in too_long.json()["message"]
+
+
 def test_custom_dish_stages_set_exact_durations_and_preheat_runs_alongside_prep():
     response = plan_with_stages({"preheat_minutes": 12}, temperature_celsius=180)
 

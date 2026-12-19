@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { maximumDishMinutes, phases, stageTotals } from "./customDishes";
 import type { CustomDish, Stages } from "./customDishes";
-import { isEquipment } from "./useCatalog";
+import type { Minutes, useDishDraft } from "./dishDraft";
 
 const options = [
   { value: "burner", label: "Конфорка" },
@@ -12,12 +12,20 @@ const options = [
   { value: "pan", label: "Сковорода" },
 ] as const;
 
-function OvenTemperatureField() {
+function OvenTemperatureField({
+  temperature,
+  onEdit,
+}: {
+  temperature?: string;
+  onEdit?: (value: string) => void;
+}) {
   return (
     <label className="form-field">
       Температура духовки, °C
       <input
         name="temperature"
+        value={temperature}
+        onChange={(event) => onEdit?.(event.currentTarget.value)}
         type="number"
         min="1"
         max="350"
@@ -34,20 +42,25 @@ export function SavedDishTemperature({
   onSave,
 }: {
   dish: CustomDish;
-  onSave: (dish: CustomDish) => boolean;
+  onSave: (dish: CustomDish) => Promise<boolean>;
 }) {
   const [error, setError] = useState("");
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  const [saving, setSaving] = useState(false);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const form = event.currentTarget;
     const selectDish = form
       .closest("li")
       ?.querySelector<HTMLButtonElement>(".recipe");
     const temperature = Number(new FormData(form).get("temperature"));
-    if (onSave({ ...dish, temperature_celsius: temperature })) {
+    setSaving(true);
+    if (await onSave({ ...dish, temperature_celsius: temperature })) {
       requestAnimationFrame(() => selectDish?.focus());
     } else {
+      setSaving(false);
       setError("Браузер не смог сохранить температуру. Попробуйте ещё раз.");
     }
   }
@@ -59,7 +72,7 @@ export function SavedDishTemperature({
       onSubmit={save}
     >
       <OvenTemperatureField />
-      <button className="button" type="submit">
+      <button className="button" type="submit" disabled={saving}>
         Сохранить температуру
       </button>
       {error && (
@@ -70,8 +83,6 @@ export function SavedDishTemperature({
     </form>
   );
 }
-
-type Minutes = Record<"preheat" | "prep" | "cook" | "serve", string>;
 
 /** Пустые этапы кроме готовки считаются нулевыми. null — время указано неверно. */
 function readStages(
@@ -100,22 +111,19 @@ function readStages(
 }
 
 export function CustomDishForm({
+  editor,
   onBack,
   onSave,
 }: {
+  editor: ReturnType<typeof useDishDraft>;
   onBack: () => void;
-  onSave: (dish: CustomDish) => boolean;
+  onSave: (dish: CustomDish) => Promise<boolean>;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const [error, setError] = useState("");
-  const [usesOven, setUsesOven] = useState(false);
-  const [cookActive, setCookActive] = useState(false);
-  const [minutes, setMinutes] = useState<Minutes>({
-    preheat: "10",
-    prep: "",
-    cook: "",
-    serve: "1",
-  });
+  const { draft, update } = editor;
+  const { minutes, cookActive, equipment, instructions } = draft;
+  const usesOven = equipment.includes("oven");
   const stages = readStages(minutes, usesOven, cookActive);
   const totals = stages && stageTotals(stages);
 
@@ -142,7 +150,7 @@ export function CustomDishForm({
           placeholder="0"
           value={minutes[id]}
           onChange={(event) =>
-            setMinutes({ ...minutes, [id]: event.currentTarget.value })
+            update({ minutes: { ...minutes, [id]: event.currentTarget.value } })
           }
         />
       </label>
@@ -153,14 +161,29 @@ export function CustomDishForm({
     title.current?.focus();
   }, []);
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  const [saving, setSaving] = useState(false);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const name = String(data.get("name") ?? "").trim();
+    if (saving) return;
+    const name = draft.name.trim();
+    const ingredients = draft.ingredients
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
     if (!name) {
       setError("Введите название блюда.");
       const input = event.currentTarget.elements.namedItem("name");
       if (input instanceof HTMLInputElement) input.focus();
+      return;
+    }
+    if (
+      ingredients.length > 100 ||
+      ingredients.some((line) => Array.from(line).length > 200)
+    ) {
+      setError("Укажите до 100 продуктов, не больше 200 символов в строке.");
+      const field = event.currentTarget.elements.namedItem("ingredients");
+      if (field instanceof HTMLTextAreaElement) field.focus();
       return;
     }
     if (!stages || !totals) {
@@ -171,8 +194,7 @@ export function CustomDishForm({
     }
 
     const instruction = (phase: (typeof phases)[number]) =>
-      String(data.get(phase.id) ?? "").trim() || phase.example;
-    const temperature = data.get("temperature");
+      instructions[phase.id].trim() || phase.example;
     const idBytes = crypto.getRandomValues(new Uint8Array(16));
     const id = Array.from(idBytes, (byte) =>
       byte.toString(16).padStart(2, "0"),
@@ -182,9 +204,9 @@ export function CustomDishForm({
       name,
       total_minutes: totals.total,
       active_minutes: totals.active,
-      equipment: data.getAll("equipment").filter(isEquipment),
-      ...(temperature && { temperature_celsius: Number(temperature) }),
-      ingredients: [],
+      equipment,
+      ...(usesOven && { temperature_celsius: Number(draft.temperature) }),
+      ingredients,
       instructions: {
         prep: instruction(phases[0]),
         cook: instruction(phases[1]),
@@ -192,8 +214,11 @@ export function CustomDishForm({
       },
       stages,
     };
-    if (!onSave(dish))
+    setSaving(true);
+    if (!(await onSave(dish))) {
+      setSaving(false);
       setError("Браузер не смог сохранить блюдо. Попробуйте ещё раз.");
+    }
   }
 
   return (
@@ -220,6 +245,8 @@ export function CustomDishForm({
             Название блюда
             <input
               name="name"
+              value={draft.name}
+              onChange={(event) => update({ name: event.currentTarget.value })}
               required
               maxLength={100}
               placeholder="Например, омлет с зеленью"
@@ -234,10 +261,13 @@ export function CustomDishForm({
                     name="equipment"
                     type="checkbox"
                     value={value}
-                    onChange={
-                      value === "oven"
-                        ? (event) => setUsesOven(event.currentTarget.checked)
-                        : undefined
+                    checked={equipment.includes(value)}
+                    onChange={(event) =>
+                      update({
+                        equipment: event.currentTarget.checked
+                          ? [...equipment, value]
+                          : equipment.filter((item) => item !== value),
+                      })
                     }
                   />
                   {label}
@@ -247,10 +277,29 @@ export function CustomDishForm({
           </fieldset>
           {usesOven && (
             <div className="form-pair">
-              <OvenTemperatureField />
+              <OvenTemperatureField
+                temperature={draft.temperature}
+                onEdit={(temperature) => update({ temperature })}
+              />
               {minutesField("preheat", "Разогрев, мин")}
             </div>
           )}
+          <label className="form-field">
+            Продукты (необязательно)
+            <textarea
+              name="ingredients"
+              rows={3}
+              placeholder={"Яйца, 2 шт.\nМолоко, 50 мл"}
+              aria-describedby="ingredients-hint"
+              value={draft.ingredients}
+              onChange={(event) =>
+                update({ ingredients: event.currentTarget.value })
+              }
+            />
+          </label>
+          <p className="plan-note" id="ingredients-hint">
+            По одному продукту в строке. Они попадут в общий список на ужин.
+          </p>
         </section>
 
         <section
@@ -261,8 +310,8 @@ export function CustomDishForm({
             <h2 id="dish-steps-title">Этапы и время</h2>
           </div>
           <p className="plan-note">
-            Подготовка и подача требуют ваших рук. Если этап не нужен, поставьте
-            0.
+            Укажите хотя бы минуту на готовку. Если подготовка или подача не
+            нужны, оставьте для них 0.
           </p>
           {phases.map(({ id, label, example }) => (
             <div className="form-stage" key={id}>
@@ -271,6 +320,15 @@ export function CustomDishForm({
                   {label}
                   <textarea
                     name={id}
+                    value={instructions[id]}
+                    onChange={(event) =>
+                      update({
+                        instructions: {
+                          ...instructions,
+                          [id]: event.currentTarget.value,
+                        },
+                      })
+                    }
                     rows={2}
                     maxLength={500}
                     placeholder={example}
@@ -289,7 +347,7 @@ export function CustomDishForm({
                       type="button"
                       key={String(hands)}
                       aria-pressed={cookActive === hands}
-                      onClick={() => setCookActive(hands)}
+                      onClick={() => update({ cookActive: hands })}
                     >
                       {hands ? "Нужны руки" : "Готовится само"}
                     </button>
@@ -301,19 +359,47 @@ export function CustomDishForm({
           <p className="form-total" role="status">
             {totals
               ? `Всего около ${totals.total} мин, из них руками ${totals.active} мин`
-              : "Укажите время готовки, и здесь появится итог."}
+              : minutes.cook
+                ? "Проверьте время этапов. Нужны целые минуты, а всё блюдо должно занимать не больше суток."
+                : "Укажите время готовки, и здесь появится итог."}
           </p>
         </section>
 
         <div className="form-actions">
+          {editor.storageError && (
+            <p className="error-message" role="alert">
+              Черновик доступен до обновления страницы. Хранилище вкладки
+              недоступно.
+            </p>
+          )}
           {error && (
             <p className="error-message" role="alert">
               {error}
             </p>
           )}
-          <button className="button primary-button" type="submit">
+          <button
+            className="button primary-button"
+            type="submit"
+            disabled={saving}
+          >
             Сохранить блюдо
           </button>
+          {editor.changed && (
+            <button
+              className="button cook-stop"
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                if (window.confirm("Очистить все поля своего блюда?")) {
+                  editor.clear();
+                  setError("");
+                  title.current?.focus();
+                }
+              }}
+            >
+              Очистить черновик
+            </button>
+          )}
         </div>
       </form>
     </main>

@@ -12,14 +12,16 @@ import {
   isCustomDish,
   loadCustomDishes,
   phases,
-  saveCustomDishes,
+  customDishesKey,
+  storeCustomDish,
   stageMinutes,
 } from "./customDishes";
 import type { CustomDish } from "./customDishes";
 import { DinnerPlate } from "./Plate";
 import { createPlan, PlanRequestError } from "./plans";
 import { enableTimerSound } from "./timerSound";
-import { useCatalog } from "./useCatalog";
+import { useDishDraft } from "./dishDraft";
+import { useCatalog, filterRecipes } from "./useCatalog";
 import type { Equipment, Recipe } from "./useCatalog";
 import { useCooking } from "./useCooking";
 
@@ -57,6 +59,7 @@ export function App() {
   const [dinnerExpanded, setDinnerExpanded] = useState(false);
   const [kitchen, setKitchen] = useState(loadKitchen);
   const [customDishes, setCustomDishes] = useState(loadCustomDishes);
+  const dishDraft = useDishDraft();
   const [opened, setOpened] = useState<string | null>(null);
   const cooking = useCooking();
   const { session, storageError } = cooking;
@@ -76,7 +79,17 @@ export function App() {
   const customButton = useRef<HTMLButtonElement>(null);
   const catalogTitle = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const { catalog, retry } = useCatalog(search);
+  const { catalog, retry } = useCatalog();
+
+  useEffect(() => {
+    function syncDishes(event: StorageEvent) {
+      if (event.key === customDishesKey || event.key === null) {
+        setCustomDishes(loadCustomDishes());
+      }
+    }
+    window.addEventListener("storage", syncDishes);
+    return () => window.removeEventListener("storage", syncDishes);
+  }, []);
 
   useEffect(() => {
     saveDinnerDraft(hasSession ? emptyDinner : draft, kitchen);
@@ -91,13 +104,10 @@ export function App() {
     (sum, { recipe }) => sum + recipe.active_minutes,
     0,
   );
-  const query = search.trim().toLocaleLowerCase("ru");
-  const recipes = [
-    ...customDishes.filter(({ name }) =>
-      name.toLocaleLowerCase("ru").includes(query),
-    ),
-    ...(catalog.status === "ready" ? catalog.recipes : []),
-  ];
+  const recipes = filterRecipes(
+    [...customDishes, ...(catalog.status === "ready" ? catalog.recipes : [])],
+    search,
+  );
 
   function toggleRecipe(recipe: Recipe) {
     cancelPlanRequest();
@@ -149,18 +159,18 @@ export function App() {
     searchInput.current?.focus();
   }
 
-  function storeDishes(next: CustomDish[]) {
+  async function storeDish(dish: CustomDish) {
     try {
-      saveCustomDishes(next);
+      setCustomDishes(await storeCustomDish(dish));
+      return true;
     } catch {
       return false;
     }
-    setCustomDishes(next);
-    return true;
   }
 
-  function addDish(dish: CustomDish) {
-    if (!storeDishes([dish, ...customDishes])) return false;
+  async function addDish(dish: CustomDish) {
+    if (!(await storeDish(dish))) return false;
+    dishDraft.clear();
     setSearch("");
     setOpened(dish.id);
     setView("catalog");
@@ -168,19 +178,18 @@ export function App() {
     return true;
   }
 
-  function updateDish(dish: CustomDish) {
-    return storeDishes(
-      customDishes.map((item) => (item.id === dish.id ? dish : item)),
-    );
-  }
-
-  async function newDinner() {
-    if (!(await cooking.leave())) return;
+  // Готовку могли прервать в другой вкладке. Сбрасываем только открытый
+  // экран сессии, сохраняя независимые черновики в каталоге и редакторе.
+  if (!hasSession && (view === "cooking" || view === "session-plan")) {
     setDraft(emptyDinner);
     setDinnerExpanded(false);
     setSearch("");
     setOpened(null);
     setView("catalog");
+  }
+
+  async function newDinner() {
+    if (!(await cooking.leave())) return;
     requestAnimationFrame(() => catalogTitle.current?.focus());
   }
 
@@ -262,6 +271,7 @@ export function App() {
       <>
         {header}
         <CustomDishForm
+          editor={dishDraft}
           onSave={addDish}
           onBack={() => {
             setView("catalog");
@@ -400,6 +410,20 @@ export function App() {
                 Своё блюдо
               </button>
             </div>
+            {dishDraft.changed && (
+              <button
+                className="button draft-resume"
+                type="button"
+                onClick={() => {
+                  cancelPlanRequest();
+                  setView("custom");
+                }}
+              >
+                Продолжить черновик
+                {dishDraft.draft.name.trim() &&
+                  " · " + dishDraft.draft.name.trim()}
+              </button>
+            )}
             <div className="search-field">
               <Search size={18} strokeWidth={1.75} aria-hidden="true" />
               <input
@@ -443,7 +467,7 @@ export function App() {
               </p>
             )}
             {recipes.length > 0 && (
-              <ul className="recipe-list">
+              <ul className="recipe-list" aria-label="Результаты поиска">
                 {recipes.map((recipe) => {
                   const color = selected.find(
                     (item) => item.recipe.id === recipe.id,
@@ -499,7 +523,7 @@ export function App() {
                           type="button"
                           aria-expanded={isOpen}
                           aria-controls={detailsId}
-                          aria-label={`${custom ? "Шаги" : "Продукты"}: ${recipe.name}`}
+                          aria-label={`${custom ? (recipe.ingredients.length ? "Шаги и продукты" : "Шаги") : "Продукты"}: ${recipe.name}`}
                           onClick={() => setOpened(isOpen ? null : recipe.id)}
                         >
                           <ChevronDown
@@ -512,7 +536,7 @@ export function App() {
                       {needsTemperature && (
                         <SavedDishTemperature
                           dish={custom}
-                          onSave={updateDish}
+                          onSave={storeDish}
                         />
                       )}
                       {isOpen && (
@@ -533,26 +557,37 @@ export function App() {
                                       </strong>
                                     </li>
                                   )}
-                                {phases.map(({ id, label }) => (
-                                  <li key={id}>
-                                    <strong>
-                                      {label}
-                                      {custom.stages &&
-                                        `, ${stageMinutes(custom.stages, id)}\u00a0мин`}
-                                    </strong>
-                                    <span>{custom.instructions[id]}</span>
-                                  </li>
-                                ))}
+                                {phases
+                                  .filter(
+                                    ({ id }) =>
+                                      !custom.stages ||
+                                      stageMinutes(custom.stages, id) > 0,
+                                  )
+                                  .map(({ id, label }) => (
+                                    <li key={id}>
+                                      <strong>
+                                        {label}
+                                        {custom.stages &&
+                                          `, ${stageMinutes(custom.stages, id)}\u00a0мин`}
+                                      </strong>
+                                      <span>{custom.instructions[id]}</span>
+                                    </li>
+                                  ))}
                               </ol>
                             </>
                           ) : (
+                            <p className="details-title">
+                              Продукты · руками {recipe.active_minutes} мин
+                            </p>
+                          )}
+                          {recipe.ingredients.length > 0 && (
                             <>
-                              <p className="details-title">
-                                Продукты · руками {recipe.active_minutes} мин
-                              </p>
+                              {custom && (
+                                <p className="details-title">Продукты</p>
+                              )}
                               <ul>
-                                {recipe.ingredients.map((item) => (
-                                  <li key={item}>{item}</li>
+                                {recipe.ingredients.map((item, index) => (
+                                  <li key={index}>{item}</li>
                                 ))}
                               </ul>
                             </>

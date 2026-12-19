@@ -42,55 +42,57 @@ export function isRecipe(value: unknown): value is Recipe {
   );
 }
 
-export function useCatalog(search: string) {
-  const query = search.trim();
+function searchText(text: string) {
+  return text.normalize("NFC").toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+export function filterRecipes(recipes: Recipe[], search: string) {
+  const words = searchText(search).split(/\s+/).filter(Boolean);
+  if (!words.length) return recipes;
+  return recipes.filter(({ name }) => {
+    const normalized = searchText(name);
+    return words.every((word) => normalized.includes(word));
+  });
+}
+
+// Весь каталог уже нужен для первого экрана. Поиск по нему не требует сети.
+export function useCatalog() {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{
-    query: string;
-    attempt: number;
-    catalog: Catalog;
-  }>();
+  const [catalog, setCatalog] = useState<Catalog>({ status: "loading" });
 
   useEffect(() => {
     const request = new AbortController();
-    const delay = window.setTimeout(
-      async () => {
-        try {
-          const params = query ? `?${new URLSearchParams({ q: query })}` : "";
-          const response = await fetch(`/api/recipes${params}`, {
-            signal: request.signal,
-          });
-          if (!response.ok) throw new Error("Catalog request failed");
-          const recipes: unknown = await response.json();
-          if (!Array.isArray(recipes) || !recipes.every(isRecipe)) {
-            throw new Error("Invalid catalog response");
-          }
-          if (!request.signal.aborted) {
-            setResult({
-              query,
-              attempt,
-              catalog: { status: "ready", recipes },
-            });
-          }
-        } catch {
-          if (!request.signal.aborted) {
-            setResult({ query, attempt, catalog: { status: "error" } });
-          }
-        }
-      },
-      query ? 200 : 0,
-    );
+    const timeout = window.setTimeout(() => request.abort(), 8000);
+    let active = true;
 
+    async function load() {
+      try {
+        const response = await fetch("/api/recipes", {
+          signal: request.signal,
+        });
+        if (!response.ok) throw new Error("Catalog request failed");
+        const recipes: unknown = await response.json();
+        if (!Array.isArray(recipes) || !recipes.every(isRecipe)) {
+          throw new Error("Invalid catalog response");
+        }
+        if (active) setCatalog({ status: "ready", recipes });
+      } catch {
+        if (active) setCatalog({ status: "error" });
+      } finally {
+        window.clearTimeout(timeout);
+      }
+    }
+    void load();
     return () => {
-      window.clearTimeout(delay);
+      active = false;
+      window.clearTimeout(timeout);
       request.abort();
     };
-  }, [query, attempt]);
+  }, [attempt]);
 
-  const catalog: Catalog =
-    result?.query === query && result.attempt === attempt
-      ? result.catalog
-      : { status: "loading" };
-
-  return { catalog, retry: () => setAttempt((current) => current + 1) };
+  function retry() {
+    setCatalog({ status: "loading" });
+    setAttempt((value) => value + 1);
+  }
+  return { catalog, retry };
 }

@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CookingTimeline } from "./CookingTimeline";
+import { DinnerIngredients } from "./DinnerIngredients";
 import { cookingStepsAt } from "./cookingSession";
 import type { CookingSession } from "./cookingSession";
 import { dishTone, stepEnd, stepKey } from "./plans";
@@ -237,6 +238,7 @@ export function DinnerPlan({
         </section>
       </div>
 
+      <DinnerIngredients plan={plan} />
       <section
         className="plan-panel plan-actions"
         aria-labelledby="actions-title"

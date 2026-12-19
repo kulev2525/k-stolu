@@ -1,6 +1,15 @@
-from backend.main import mount_frontend
+from backend.main import RECIPES, REVISION, mount_frontend
+from backend.main import app as service
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+
+def test_health_identifies_active_build_and_loaded_catalog():
+    client = TestClient(service)
+    health = client.get("/api/health")
+    assert health.headers["cache-control"] == "no-store"
+    assert health.json() == {"status": "ok", "revision": REVISION, "recipes": len(RECIPES)}
+    assert client.get("/").headers["cache-control"] == "no-cache"
 
 
 def test_serves_built_interface_next_to_api(tmp_path):
