@@ -4,7 +4,7 @@ from pathlib import Path
 from unicodedata import normalize
 
 import yaml
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -72,6 +72,15 @@ RECIPES = tuple(summarize(recipe) for recipe in CATALOG)
 
 
 app = FastAPI(title="К столу")
+REVISION_FILE = CATALOG_PATH.parents[1] / "REVISION"
+REVISION = REVISION_FILE.read_text(encoding="ascii").strip() if REVISION_FILE.is_file() else "local"
+
+
+@app.get("/api/health")
+def health(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "ok", "revision": REVISION, "recipes": len(RECIPES)}
+
 
 # Самый большой допустимый запрос — пересчёт трёх рецептов по 30 шагов — меньше 300 КБ.
 MAX_BODY_BYTES = 1024 * 1024
@@ -86,7 +95,10 @@ async def limit_body_size(request: Request, call_next):
             return plan_error(411, "length_required", "Запрос должен указывать размер данных.")
         if not length.isdigit() or int(length) > MAX_BODY_BYTES:
             return plan_error(413, "request_too_large", "Слишком большой запрос.")
-    return await call_next(request)
+    response = await call_next(request)
+    if request.url.path in {"/", "/index.html"}:
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 def search_text(text: str) -> str:

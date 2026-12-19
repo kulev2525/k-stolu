@@ -6,6 +6,7 @@ coverage/
 htmlcov/
 playwright-report/
 test-results/
+/release.tar.gz
 
 # Python
 __pycache__/
