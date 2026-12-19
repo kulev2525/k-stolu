@@ -59,7 +59,7 @@ def prepare(directory):
             command, cwd=directory, check=True, timeout=100, stdin=subprocess.DEVNULL
         )
 
-    run("/usr/bin/python3", "-m", "venv", ".venv")
+    run(sys.executable, "-m", "venv", ".venv")
     run(
         ".venv/bin/python",
         "-m",

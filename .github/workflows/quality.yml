@@ -62,6 +62,8 @@ jobs:
         run: git diff --check "$(git hash-object -t tree /dev/null)" HEAD
       - name: Package server, interface and Python wheels
         run: bash ops/package.sh
+      - name: Boot the release archive in a clean environment
+        run: python -m ops.check_archive
       - name: Save tested release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
