@@ -182,6 +182,19 @@ def plan_with_stages(stages, equipment=("oven",), **extra):
     )
 
 
+@pytest.mark.parametrize("stages", [None, {}])
+def test_custom_dish_preserves_ingredients(stages):
+    response = plan_with_stages(stages, equipment=[], ingredients=[" Яблоко, 1 шт. ", "Корица"])
+    assert response.status_code == 200
+    recipe = next(r for r in response.json()["recipes"] if r["id"] == "custom:one")
+    assert recipe["ingredients"] == ["Яблоко, 1 шт.", "Корица"]
+
+
+@pytest.mark.parametrize("ingredients", [[" "], ["я" * 201], ["Соль"] * 101])
+def test_custom_dish_rejects_invalid_ingredients(ingredients):
+    assert plan_with_stages({}, equipment=[], ingredients=ingredients).status_code == 422
+
+
 def test_custom_dish_duration_limit_includes_turning_on_and_loading_oven():
     stages = {"preheat_minutes": 10, "prep_minutes": 10, "serve_minutes": 0}
     within_limit = plan_with_stages({**stages, "cook_minutes": 1428}, temperature_celsius=180)

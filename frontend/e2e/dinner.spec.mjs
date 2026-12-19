@@ -36,6 +36,7 @@ test("черновик своего блюда переживает выход �
   await page.goto("/");
   await button(page, "Своё блюдо").click();
   await formName(page).fill("Печёное яблоко");
+  await page.locator("[name=ingredients]").fill("Яблоко, 1 шт.\nКорица");
   await page.getByRole("checkbox", { name: "Духовка" }).check();
   await page.locator("[name=temperature]").fill("185");
   await page.locator("[name=preheat-minutes]").fill("8");
@@ -46,6 +47,9 @@ test("черновик своего блюда переживает выход �
   await page.reload();
   await button(page, "Своё блюдо").click();
   await expect(formName(page)).toHaveValue("Печёное яблоко");
+  await expect(page.locator("[name=ingredients]")).toHaveValue(
+    "Яблоко, 1 шт.\nКорица",
+  );
   await expect(page.locator("[name=temperature]")).toHaveValue("185");
   await expect(page.locator("[name=preheat-minutes]")).toHaveValue("8");
   await expect(page.locator("[name=cook]")).toHaveValue("Запечь яблоко");
@@ -107,10 +111,22 @@ for (const width of [360, 390, 1280]) {
       await button(page, "Начать готовку сейчас").click();
       const current = page.locator("#current-step");
       await expect(current).toContainText("Промыть гречку");
+      expect(
+        await current.evaluate((el) =>
+          parseFloat(getComputedStyle(el).fontSize),
+        ),
+      ).toBeGreaterThanOrEqual(28);
+      expect(
+        (await page.locator(".cook-current .cook-primary").boundingBox())
+          .height,
+      ).toBeGreaterThanOrEqual(52);
       const firstTimer = async () =>
         Object.values((await saved(page)).timers)[0];
       const before = await firstTimer();
       await page.getByText("Изменить таймер", { exact: true }).click();
+      expect(
+        (await button(page, "+2 мин").boundingBox()).height,
+      ).toBeGreaterThanOrEqual(48);
       await button(page, "+2 мин").click();
       await expect
         .poll(
@@ -233,4 +249,61 @@ test("прерывание из второй вкладки очищает ис�
   await page.reload();
   await expect(button(page, "Составить план")).toBeDisabled();
   await expect(page.locator("button.recipe[aria-pressed=true]")).toHaveCount(0);
+});
+
+test("продукты из каталога и своего блюда остаются в плане при запрете копирования", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await button(page, "Своё блюдо").click();
+  await formName(page).fill("Груша с мёдом");
+  await page.locator("[name=cook-minutes]").fill("5");
+  const field = page.locator("[name=ingredients]");
+  await field.fill("а".repeat(201));
+  await button(page, "Сохранить блюдо").click();
+  await expect(page.getByRole("alert")).toContainText("200 символов");
+  await field.fill("  Груша, 1 шт.  \n\nМёд, 1 ч. л.");
+  await button(page, "Сохранить блюдо").click();
+  await expect(page.locator(".recipe-details")).toContainText("Груша, 1 шт.");
+  await dish(page, "Груша с мёдом").click();
+  await dish(page, "Гречка с маслом").click();
+  await button(page, "Составить план").click();
+  await expect(page.locator(".ingredients")).toBeVisible();
+  await page.reload();
+  await page.getByText("Продукты на ужин").click();
+  await expect(page.locator(".ingredients")).toContainText("Мёд, 1 ч. л.");
+  await expect(page.locator(".ingredients")).toContainText(
+    "Гречневая крупа, 150 г",
+  );
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", { value: undefined }),
+  );
+  await button(page, "Скопировать список").click();
+  const list = page.getByLabel("Список продуктов");
+  await expect(list).toHaveValue(/Груша с мёдом\nГруша, 1 шт.\nМёд, 1 ч. л./);
+  await expect(list).toHaveValue(/Гречка с маслом\nГречневая крупа/);
+  await checkWidth(page);
+});
+
+test("кнопка копирует продукты по блюдам без изменения плана", async ({
+  page,
+}) => {
+  await preview(page);
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    }),
+  );
+  await page.getByText("Продукты на ужин").click();
+  await button(page, "Скопировать список").click();
+  await expect(page.getByText("Список скопирован.")).toBeVisible();
+  const text = await page.evaluate(() => window.copied);
+  expect(text).toContain("Гречка с маслом\nГречневая крупа, 150 г");
+  expect(text).toContain("Жареные кабачки\nКабачок, 300 г");
+  await expect(page.locator(".plan-step")).toHaveCount(7);
+  await checkWidth(page);
 });

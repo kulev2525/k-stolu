@@ -167,10 +167,23 @@ export function CustomDishForm({
     event.preventDefault();
     if (saving) return;
     const name = draft.name.trim();
+    const ingredients = draft.ingredients
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
     if (!name) {
       setError("Введите название блюда.");
       const input = event.currentTarget.elements.namedItem("name");
       if (input instanceof HTMLInputElement) input.focus();
+      return;
+    }
+    if (
+      ingredients.length > 100 ||
+      ingredients.some((line) => Array.from(line).length > 200)
+    ) {
+      setError("Укажите до 100 продуктов, не больше 200 символов в строке.");
+      const field = event.currentTarget.elements.namedItem("ingredients");
+      if (field instanceof HTMLTextAreaElement) field.focus();
       return;
     }
     if (!stages || !totals) {
@@ -193,7 +206,7 @@ export function CustomDishForm({
       active_minutes: totals.active,
       equipment,
       ...(usesOven && { temperature_celsius: Number(draft.temperature) }),
-      ingredients: [],
+      ingredients,
       instructions: {
         prep: instruction(phases[0]),
         cook: instruction(phases[1]),
@@ -271,6 +284,22 @@ export function CustomDishForm({
               {minutesField("preheat", "Разогрев, мин")}
             </div>
           )}
+          <label className="form-field">
+            Продукты (необязательно)
+            <textarea
+              name="ingredients"
+              rows={3}
+              placeholder={"Яйца, 2 шт.\nМолоко, 50 мл"}
+              aria-describedby="ingredients-hint"
+              value={draft.ingredients}
+              onChange={(event) =>
+                update({ ingredients: event.currentTarget.value })
+              }
+            />
+          </label>
+          <p className="plan-note" id="ingredients-hint">
+            По одному продукту в строке. Они попадут в общий список на ужин.
+          </p>
         </section>
 
         <section

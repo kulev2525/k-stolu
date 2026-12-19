@@ -18,6 +18,7 @@ from .domain.recipes import (
     DishName,
     Equipment,
     Identifier,
+    Ingredient,
     Instruction,
     Recipe,
     Step,
@@ -67,6 +68,7 @@ class CustomDish(BaseModel):
     type: Literal["custom"]
     id: Identifier
     name: DishName
+    ingredients: list[Ingredient] = Field(default_factory=list, max_length=100)
     total_minutes: int = Field(strict=True, ge=1, le=MAX_STEP_SECONDS // 60)
     active_minutes: int = Field(strict=True, ge=0, le=MAX_STEP_SECONDS // 60)
     equipment: list[Equipment] = Field(max_length=4)
@@ -168,7 +170,7 @@ class CustomDish(BaseModel):
                     depends_on=["cook"],
                 )
             )
-        return Recipe(id=self.id, name=self.name, steps=steps)
+        return Recipe(id=self.id, name=self.name, ingredients=self.ingredients, steps=steps)
 
     def to_recipe(self) -> Recipe:
         if self.stages:
@@ -210,7 +212,7 @@ class CustomDish(BaseModel):
                     depends_on=["cook"],
                 )
             )
-        return Recipe(id=self.id, name=self.name, steps=steps)
+        return Recipe(id=self.id, name=self.name, ingredients=self.ingredients, steps=steps)
 
 
 DishChoice = Annotated[CatalogDish | CustomDish, Field(discriminator="type")]

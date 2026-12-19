@@ -523,7 +523,7 @@ export function App() {
                           type="button"
                           aria-expanded={isOpen}
                           aria-controls={detailsId}
-                          aria-label={`${custom ? "Шаги" : "Продукты"}: ${recipe.name}`}
+                          aria-label={`${custom ? (recipe.ingredients.length ? "Шаги и продукты" : "Шаги") : "Продукты"}: ${recipe.name}`}
                           onClick={() => setOpened(isOpen ? null : recipe.id)}
                         >
                           <ChevronDown
@@ -576,13 +576,18 @@ export function App() {
                               </ol>
                             </>
                           ) : (
+                            <p className="details-title">
+                              Продукты · руками {recipe.active_minutes} мин
+                            </p>
+                          )}
+                          {recipe.ingredients.length > 0 && (
                             <>
-                              <p className="details-title">
-                                Продукты · руками {recipe.active_minutes} мин
-                              </p>
+                              {custom && (
+                                <p className="details-title">Продукты</p>
+                              )}
                               <ul>
-                                {recipe.ingredients.map((item) => (
-                                  <li key={item}>{item}</li>
+                                {recipe.ingredients.map((item, index) => (
+                                  <li key={index}>{item}</li>
                                 ))}
                               </ul>
                             </>

@@ -7,6 +7,7 @@ export type Minutes = Record<"preheat" | "prep" | "cook" | "serve", string>;
 
 type DishDraft = {
   name: string;
+  ingredients: string;
   equipment: Equipment[];
   temperature: string;
   minutes: Minutes;
@@ -17,6 +18,7 @@ type DishDraft = {
 const storageKey = "k-stolu:dish-draft:v1";
 const initial: DishDraft = {
   name: "",
+  ingredients: "",
   equipment: [],
   temperature: "",
   minutes: { preheat: "10", prep: "", cook: "", serve: "1" },
@@ -38,6 +40,7 @@ export function loadDishDraft(): DishDraft {
     if (
       isRecord(saved) &&
       typeof saved.name === "string" &&
+      typeof saved.ingredients === "string" &&
       typeof saved.cookActive === "boolean" &&
       typeof saved.temperature === "string" &&
       Array.isArray(saved.equipment) &&
