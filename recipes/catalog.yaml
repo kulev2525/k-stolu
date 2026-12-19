@@ -487,3 +487,404 @@
       active: true
       equipment: { pot: 1 }
       depends_on: [cook]
+
+- id: mashed-potatoes
+  name: Картофельное пюре
+  source_url: https://www.bbcgoodfood.com/recipes/best-ever-creamy-mashed-potatoes
+  ingredients:
+    - Картофель, 500 г
+    - Вода, около 1 л
+    - Молоко, 60 мл
+    - Сливочное масло, 25 г
+    - Соль по вкусу
+  steps:
+    - id: peel
+      name: Вымыть и очистить картофель, нарезать кубиками по 3 см
+      duration_seconds: 300
+      active: true
+    - id: cover
+      name: В кастрюле залить картофель холодной водой, чтобы она покрыла кубики. Посолить и поставить на плиту
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [peel]
+    - id: boil
+      name: Дождаться закипания воды
+      duration_seconds: 420
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [cover]
+      immediate_followup: reduce-heat
+    - id: reduce-heat
+      name: Убавить огонь до слабого кипения
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [boil]
+    - id: simmer
+      name: Варить картофель до мягкости
+      duration_seconds: 1080
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [reduce-heat]
+      immediate_followup: drain
+    - id: drain
+      name: Проверить картофель вилкой. Когда она легко входит в кубики, выключить плиту и слить воду
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [simmer]
+    - id: mash
+      name: Размять горячий картофель с маслом в кастрюле. Понемногу влить молоко, перемешать и посолить по вкусу
+      duration_seconds: 180
+      active: true
+      equipment: { pot: 1 }
+      depends_on: [drain]
+
+- id: chicken-cutlets
+  name: Куриные котлеты на сковороде
+  source_url: https://1000.menu/cooking/40812-kurinye-kotlety-na-skovorode
+  ingredients:
+    - Куриный фарш, 300 г
+    - Репчатый лук, ½ шт.
+    - Панировочные сухари, 3 ст. л.
+    - Растительное масло, 1 ст. л.
+    - Соль и перец по вкусу
+  steps:
+    - id: mix
+      name: Натереть лук и смешать с куриным фаршем, солью и перцем. Вымыть руки
+      duration_seconds: 180
+      active: true
+    - id: shape
+      name: Сформировать 4 котлеты толщиной около 1,5 см, обвалять в сухарях. Убрать в холодильник до жарки, вымыть руки и инвентарь
+      duration_seconds: 180
+      active: true
+      depends_on: [mix]
+    - id: fry
+      name: Жарить на масле по 3 минуты с каждой стороны, затем под крышкой на слабом огне до 74 °C в центре каждой котлеты. Проверить термометром и выключить плиту
+      duration_seconds: 720
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [shape]
+    - id: serve
+      name: Переложить готовые котлеты на чистую тарелку
+      duration_seconds: 30
+      active: true
+      equipment: { pan: 1 }
+      depends_on: [fry]
+
+- id: cucumber-tomato-salad
+  name: Салат из огурцов и помидоров
+  source_url: https://www.gastronom.ru/recipe/55039/ovoschnoj-salat-s-zapravkoj-iz-ukropa
+  ingredients:
+    - Огурцы, 2 шт.
+    - Помидоры, 2 шт.
+    - Укроп, 3 веточки
+    - Сметана, 2 ст. л.
+    - Соль и перец по вкусу
+  steps:
+    - id: chop
+      name: Вымыть овощи и укроп. Нарезать огурцы полукружьями, помидоры дольками
+      duration_seconds: 180
+      active: true
+    - id: dressing
+      name: Мелко нарезать укроп, смешать со сметаной, солью и перцем
+      duration_seconds: 60
+      active: true
+      depends_on: [chop]
+    - id: toss
+      name: Перед подачей заправить овощи сметаной с укропом и перемешать
+      duration_seconds: 30
+      active: true
+      depends_on: [dressing]
+
+- id: basmati-rice
+  name: Рассыпчатый рис басмати
+  source_url: https://www.recipetineats.com/how-to-cook-basmati-rice/
+  ingredients:
+    - Рис басмати, 1 стакан (200 мл)
+    - Вода, 300 мл
+    - Соль по вкусу
+  steps:
+    - id: start
+      name: Всыпать рис в кастрюлю, залить холодной водой, посолить и поставить на средний огонь без крышки
+      duration_seconds: 60
+      active: true
+      equipment: { burner: 1, pot: 1 }
+    - id: boil
+      name: Дождаться, когда вода закипит по всей поверхности
+      duration_seconds: 240
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [start]
+      immediate_followup: cover
+    - id: cover
+      name: Накрыть кастрюлю плотной крышкой и убавить огонь до слабого
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [boil]
+    - id: cook
+      name: Варить рис под крышкой, не перемешивая
+      duration_seconds: 720
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [cover]
+      immediate_followup: remove
+    - id: remove
+      name: Выключить конфорку и снять кастрюлю с плиты, не открывая крышку
+      duration_seconds: 30
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [cook]
+    - id: rest
+      name: Дать рису настояться под крышкой
+      duration_seconds: 600
+      active: false
+      equipment: { pot: 1 }
+      depends_on: [remove]
+    - id: fluff
+      name: Взрыхлить рис вилкой и разложить по тарелкам
+      duration_seconds: 60
+      active: true
+      equipment: { pot: 1 }
+      depends_on: [rest]
+
+- id: baked-cod
+  name: Треска в духовке с лимоном
+  source_url: https://www.budgetbytes.com/garlic-butter-baked-cod/
+  ingredients:
+    - Филе трески без костей, 2 куска по 150 г
+    - Сливочное масло, 20 г
+    - Чеснок, 1 зубчик
+    - Лимон, ½ шт.
+    - Петрушка, 2 веточки
+    - Соль и перец по вкусу
+  steps:
+    - id: turn-on-oven
+      name: Включить духовку на 200 °C
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+    - id: preheat
+      name: Дождаться разогрева духовки до 200 °C
+      duration_seconds: 600
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [turn-on-oven]
+    - id: prepare
+      name: Смешать мягкое масло с рублеными чесноком и петрушкой, солью и перцем. Нарезать лимон дольками
+      duration_seconds: 180
+      active: true
+    - id: season
+      name: Обсушить филе, выложить в форму и смазать чесночным маслом. До запекания держать в холодильнике. Вымыть руки и инвентарь
+      duration_seconds: 120
+      active: true
+      depends_on: [prepare]
+    - id: load
+      name: Поставить форму с треской на средний уровень духовки
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [preheat, season]
+    - id: bake
+      name: Запекать треску до проверки готовности
+      duration_seconds: 900
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [load]
+      immediate_followup: check
+    - id: check
+      name: Проверить термометром толстую часть филе. При 63 °C вынуть рыбу, выключить духовку и подать с лимоном. Если ниже, допечь и проверить снова
+      duration_seconds: 90
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 200
+      depends_on: [bake]
+
+- id: fried-mushrooms
+  name: Жареные шампиньоны с луком
+  source_url: https://lifehacker.ru/recipe/zharenye-shampinony-s-lukom/
+  ingredients:
+    - Шампиньоны, 300 г
+    - Репчатый лук, 1 шт.
+    - Растительное масло, 1 ст. л.
+    - Соль и перец по вкусу
+  steps:
+    - id: slice
+      name: Очистить лук и нарезать полукольцами. Промыть и обсушить шампиньоны, нарезать пластинками
+      duration_seconds: 300
+      active: true
+    - id: fry
+      name: На сухой сковороде выпарить сок из грибов за 7–8 минут. Добавить масло и лук, жарить ещё 5–6 минут, помешивая. Выключить плиту и снять сковороду
+      duration_seconds: 840
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [slice]
+    - id: serve
+      name: Посолить и поперчить грибы, переложить на тарелку
+      duration_seconds: 30
+      active: true
+      equipment: { pan: 1 }
+      depends_on: [fry]
+
+- id: chicken-noodle-soup
+  name: Куриный суп с вермишелью
+  source_url: https://www.spendwithpennies.com/homemade-chicken-noodle-soup/
+  ingredients:
+    - Готовый куриный бульон, 1 л
+    - Варёное куриное филе, 150 г
+    - Морковь, 1 шт.
+    - Репчатый лук, ½ шт.
+    - Мелкая вермишель со временем варки 3 минуты, 50 г
+    - Сливочное масло, 15 г
+    - Петрушка, 2 веточки
+    - Соль и перец по вкусу
+  steps:
+    - id: chop
+      name: Очистить морковь и лук, нарезать мелкими кубиками. Разобрать варёное филе на волокна, вымыть и порубить петрушку
+      duration_seconds: 300
+      active: true
+    - id: add-stock
+      name: Растопить масло в кастрюле. Помешивая, прогреть лук и морковь около 5 минут. Влить бульон и добавить курицу
+      duration_seconds: 360
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [chop]
+    - id: boil
+      name: Дождаться слабого кипения бульона и варить до мягкости моркови
+      duration_seconds: 660
+      active: false
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [add-stock]
+      immediate_followup: add-noodles
+    - id: add-noodles
+      name: Всыпать вермишель. Варить 3 минуты при слабом кипении, помешивая. Выключить огонь и снять кастрюлю
+      duration_seconds: 210
+      active: true
+      equipment: { burner: 1, pot: 1 }
+      depends_on: [boil]
+    - id: serve
+      name: Посолить и поперчить суп, разлить по тарелкам и посыпать петрушкой
+      duration_seconds: 60
+      active: true
+      equipment: { pot: 1 }
+      depends_on: [add-noodles]
+
+- id: syrniki
+  name: Сырники из творога
+  source_url: https://1000.menu/cooking/37190-prostye-syrniki-iz-tvoroga-na-skovorode
+  ingredients:
+    - Сухой творог 5–9%, 250 г
+    - Небольшое яйцо, 1 шт.
+    - Пшеничная мука, 3 ст. л.
+    - Сахар, 1 ст. л.
+    - Соль, 1 щепотка
+    - Растительное масло, 1 ст. л.
+    - Сметана для подачи, 2 ст. л.
+  steps:
+    - id: mix
+      name: Размять творог вилкой. Вмешать яйцо, сахар, соль и две ложки муки
+      duration_seconds: 180
+      active: true
+    - id: shape
+      name: Слепить 6 небольших сырников толщиной около 1,5 см, обвалять в оставшейся муке и вымыть руки
+      duration_seconds: 240
+      active: true
+      depends_on: [mix]
+    - id: fry
+      name: Жарить на масле по 4 минуты с каждой стороны. Проверить термометром, что в центре не меньше 71 °C. Если нужно, доготовить. Выключить плиту
+      duration_seconds: 600
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [shape]
+    - id: serve
+      name: Переложить сырники на тарелки и подать со сметаной
+      duration_seconds: 30
+      active: true
+      equipment: { pan: 1 }
+      depends_on: [fry]
+
+- id: grilled-cheese
+  name: Горячий бутерброд с сыром
+  source_url: https://www.recipetineats.com/grilled-cheese-sandwich/
+  ingredients:
+    - Хлеб для тостов, 2 ломтика
+    - Сыр чеддер, 30 г
+    - Моцарелла для пиццы, 20 г
+    - Сливочное масло, 10 г
+  steps:
+    - id: prepare
+      name: Натереть оба сыра и выложить между ломтиками хлеба. Снаружи тонко смазать хлеб мягким маслом
+      duration_seconds: 120
+      active: true
+    - id: toast
+      name: Прогреть сковороду на умеренном огне. Подрумянить бутерброд по 3 минуты с каждой стороны, прижимая лопаткой. Когда сыр расплавится, выключить огонь и снять сковороду
+      duration_seconds: 420
+      active: true
+      equipment: { burner: 1, pan: 1 }
+      depends_on: [prepare]
+    - id: serve
+      name: Переложить бутерброд на тарелку и разрезать по диагонали
+      duration_seconds: 30
+      active: true
+      equipment: { pan: 1 }
+      depends_on: [toast]
+
+- id: baked-apples
+  name: Яблоки с корицей в духовке
+  source_url: https://www.gastronom.ru/recipe/8767/zapechenye-yabloki
+  ingredients:
+    - Крупные яблоки, 2 шт.
+    - Очищенные грецкие орехи, 30 г
+    - Мёд, 2 ч. л.
+    - Молотая корица, ¼ ч. л.
+  steps:
+    - id: turn-on-oven
+      name: Включить духовку на 180 °C
+      duration_seconds: 30
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+    - id: preheat
+      name: Дождаться разогрева духовки до 180 °C
+      duration_seconds: 600
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [turn-on-oven]
+    - id: fill
+      name: Вымыть яблоки, срезать верхушки и удалить сердцевины, оставив дно целым. Наполнить смесью рубленых орехов, мёда и корицы
+      duration_seconds: 300
+      active: true
+    - id: load
+      name: Накрыть яблоки верхушками, поставить в форму и отправить в разогретую духовку
+      duration_seconds: 60
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [preheat, fill]
+    - id: bake
+      name: Запекать яблоки до мягкости
+      duration_seconds: 1500
+      active: false
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [load]
+      immediate_followup: check
+    - id: check
+      name: Проверить мягкость яблок шпажкой, вынуть форму и выключить духовку
+      duration_seconds: 60
+      active: true
+      equipment: { oven: 1 }
+      temperature_celsius: 180
+      depends_on: [bake]
+    - id: cool
+      name: Дать яблокам немного остыть перед подачей
+      duration_seconds: 300
+      active: false
+      depends_on: [check]
