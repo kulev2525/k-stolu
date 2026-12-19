@@ -178,13 +178,18 @@ export function App() {
     return true;
   }
 
-  async function newDinner() {
-    if (!(await cooking.leave())) return;
+  // Готовку могли прервать в другой вкладке. Сбрасываем только открытый
+  // экран сессии, сохраняя независимые черновики в каталоге и редакторе.
+  if (!hasSession && (view === "cooking" || view === "session-plan")) {
     setDraft(emptyDinner);
     setDinnerExpanded(false);
     setSearch("");
     setOpened(null);
     setView("catalog");
+  }
+
+  async function newDinner() {
+    if (!(await cooking.leave())) return;
     requestAnimationFrame(() => catalogTitle.current?.focus());
   }
 

@@ -216,3 +216,21 @@ test("полный ужин при 360 px, число нажатий и сохр
   await button(page, "Новый ужин").click();
   await expect(search(page)).toBeVisible();
 });
+
+test("прерывание из второй вкладки очищает исходный выбор и план", async ({
+  page,
+  context,
+}) => {
+  await preview(page);
+  await button(page, "Начать готовку").click();
+  await button(page, "К плану").click();
+  const other = await context.newPage();
+  await other.goto("/");
+  other.once("dialog", (d) => d.accept());
+  await button(other, "Прервать готовку").click();
+  await expect(search(page)).toBeVisible();
+  await expect(button(page, "Составить план")).toBeDisabled({ timeout: 2000 });
+  await page.reload();
+  await expect(button(page, "Составить план")).toBeDisabled();
+  await expect(page.locator("button.recipe[aria-pressed=true]")).toHaveCount(0);
+});
