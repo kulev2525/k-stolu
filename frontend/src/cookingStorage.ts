@@ -8,9 +8,9 @@ export function saveCooking(session: CookingSession | null) {
   return value;
 }
 
-async function withIndexedDbLock<T>(write: () => T): Promise<T> {
+async function withIndexedDbLock<T>(key: string, write: () => T): Promise<T> {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(cookingStorageKey, 1);
+    const request = indexedDB.open(key, 1);
     request.onupgradeneeded = () => {
       request.result.createObjectStore("writes");
     };
@@ -36,7 +36,10 @@ async function withIndexedDbLock<T>(write: () => T): Promise<T> {
   }
 }
 
-export async function withCookingLock<T>(write: (locked: boolean) => T) {
+export async function withStorageLock<T>(
+  key: string,
+  write: (locked: boolean) => T,
+) {
   let entered = false;
   const onLock = () => {
     entered = true;
@@ -44,8 +47,8 @@ export async function withCookingLock<T>(write: (locked: boolean) => T) {
   };
   try {
     return navigator.locks
-      ? await navigator.locks.request(cookingStorageKey, onLock)
-      : await withIndexedDbLock(onLock);
+      ? await navigator.locks.request(key, onLock)
+      : await withIndexedDbLock(key, onLock);
   } catch (error) {
     if (entered) throw error;
     return write(false);

@@ -15,7 +15,7 @@ import type {
 import {
   cookingStorageKey,
   saveCooking,
-  withCookingLock,
+  withStorageLock,
 } from "./cookingStorage";
 import type { Feedback } from "./demoCooking";
 import type { KitchenProfile } from "./KitchenSettings";
@@ -75,7 +75,7 @@ export function useCooking() {
 
   const commit = useCallback(
     (change: (current: CookingSession | null) => CookingSession | null) =>
-      withCookingLock((locked) => {
+      withStorageLock(cookingStorageKey, (locked) => {
         let canSave = locked;
         try {
           syncStored();

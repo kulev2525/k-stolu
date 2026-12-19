@@ -1,0 +1,218 @@
+import { test, expect } from "@playwright/test";
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const dish = (page, name) => page.locator("button.recipe", { hasText: name });
+const search = (page) => page.getByRole("searchbox");
+const formName = (page) => page.getByLabel("Название блюда");
+const saved = (page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem("k-stolu:cooking:v1")));
+
+async function checkWidth(page) {
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    ),
+  ).toBe(0);
+}
+
+test("поиск учитывает е/ё и порядок слов, очистка возвращает каталог", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator("button.recipe")).toHaveCount(21);
+  await search(page).fill("   картоФЕЛЬ   запеченный ");
+  await expect(dish(page, "Запечённый картофель")).toBeVisible();
+  await expect(page.locator("button.recipe")).toHaveCount(1);
+  await search(page).fill("борщ");
+  await expect(page.getByText(/ничего не найдено/)).toBeVisible();
+  await button(page, "Очистить поиск").click();
+  await expect(page.locator("button.recipe")).toHaveCount(21);
+});
+
+test("черновик своего блюда переживает выход и обновление, сохранение очищает его", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await button(page, "Своё блюдо").click();
+  await formName(page).fill("Печёное яблоко");
+  await page.getByRole("checkbox", { name: "Духовка" }).check();
+  await page.locator("[name=temperature]").fill("185");
+  await page.locator("[name=preheat-minutes]").fill("8");
+  await page.locator("[name=cook-minutes]").fill("20");
+  await page.locator("[name=cook]").fill("Запечь яблоко");
+  await button(page, "Нужны руки").click();
+  await button(page, "К выбору блюд").click();
+  await page.reload();
+  await button(page, "Своё блюдо").click();
+  await expect(formName(page)).toHaveValue("Печёное яблоко");
+  await expect(page.locator("[name=temperature]")).toHaveValue("185");
+  await expect(page.locator("[name=preheat-minutes]")).toHaveValue("8");
+  await expect(page.locator("[name=cook]")).toHaveValue("Запечь яблоко");
+  await expect(button(page, "Нужны руки")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await checkWidth(page);
+  await button(page, "Сохранить блюдо").click();
+  await search(page).fill("яблоко печеное");
+  await expect(dish(page, "Печёное яблоко")).toBeVisible();
+  await button(page, "Своё блюдо").click();
+  await expect(formName(page)).toBeEmpty();
+});
+
+test("добавление из второй вкладки не стирает первый рецепт", async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await Promise.all([page.goto("/"), other.goto("/")]);
+  for (const [tab, name] of [
+    [page, "Первый суп"],
+    [other, "Второй суп"],
+  ]) {
+    await button(tab, "Своё блюдо").click();
+    await formName(tab).fill(name);
+    await tab.locator("[name=cook-minutes]").fill("20");
+    await button(tab, "Сохранить блюдо").click();
+    await expect(dish(tab, name)).toBeVisible();
+  }
+  await page.reload();
+  await expect(dish(page, "Первый суп")).toBeVisible();
+  await expect(dish(page, "Второй суп")).toBeVisible();
+});
+
+async function preview(page) {
+  await page.goto("/");
+  await dish(page, "Гречка с маслом").click();
+  await dish(page, "Жареные кабачки").click();
+  await button(page, "Составить план").click();
+  await expect(page.locator(".plan-step")).toHaveCount(7);
+}
+
+for (const width of [360, 390, 1280]) {
+  test(
+    "план, продление и прерывание готовки при ширине " + width,
+    async ({ page, context }) => {
+      await page.setViewportSize({ width, height: 815 });
+      await preview(page);
+      await button(page, "Задать время подачи").click();
+      await page.locator("#serving-target").fill("2030-12-24T19:30");
+      await page.reload();
+      await expect(page.locator("#serving-target")).toHaveValue(
+        "2030-12-24T19:30",
+      );
+      await expect(page.locator(".plan-step")).toHaveCount(7);
+      await checkWidth(page);
+      await button(page, "Начать готовку сейчас").click();
+      const current = page.locator("#current-step");
+      await expect(current).toContainText("Промыть гречку");
+      const firstTimer = async () =>
+        Object.values((await saved(page)).timers)[0];
+      const before = await firstTimer();
+      await page.getByText("Изменить таймер", { exact: true }).click();
+      await button(page, "+2 мин").click();
+      await expect
+        .poll(
+          async () =>
+            Date.parse((await firstTimer()).endsAt) - Date.parse(before.endsAt),
+        )
+        .toBe(120000);
+      await page.reload();
+      await expect(current).toContainText("Промыть гречку");
+      expect(
+        Date.parse((await firstTimer()).endsAt) - Date.parse(before.endsAt),
+      ).toBe(120000);
+      await checkWidth(page);
+      const other = await context.newPage();
+      await other.goto("/");
+      await expect(other.locator("#current-step")).toBeVisible();
+      const stop = button(page, "Прервать готовку");
+      page.once("dialog", (d) => d.dismiss());
+      await stop.click();
+      await expect(current).toBeVisible();
+      page.once("dialog", (d) => d.accept());
+      await stop.click();
+      await expect(search(page)).toBeVisible();
+      await expect(search(other)).toBeVisible();
+      await page.reload();
+      await expect(search(page)).toBeVisible();
+      expect(await saved(page)).toBeNull();
+      await expect(
+        page.locator("button.recipe[aria-pressed=true]"),
+      ).toHaveCount(0);
+    },
+  );
+}
+
+test("сброс формы только по подтверждению", async ({ page }) => {
+  await page.goto("/");
+  await button(page, "Своё блюдо").click();
+  await formName(page).fill("Борщ");
+  page.once("dialog", (d) => d.dismiss());
+  await button(page, "Очистить черновик").click();
+  await expect(formName(page)).toHaveValue("Борщ");
+  page.once("dialog", (d) => d.accept());
+  await button(page, "Очистить черновик").click();
+  await expect(formName(page)).toBeEmpty();
+  await page.reload();
+  await button(page, "Своё блюдо").click();
+  await expect(formName(page)).toBeEmpty();
+});
+
+test("при недоступности каталога есть повторная попытка", async ({ page }) => {
+  await page.route("**/api/recipes", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText(
+    "Не удалось загрузить каталог",
+  );
+  await page.unroute("**/api/recipes");
+  await button(page, "Повторить").click();
+  await expect(dish(page, "Гречка с маслом")).toBeVisible();
+});
+
+test("полный ужин при 360 px, число нажатий и сохранение ответа", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2030-12-24T16:00:00Z") });
+  await preview(page);
+  await page.clock.pauseAt(new Date("2030-12-24T16:01:00Z"));
+  await button(page, "Начать готовку").click();
+  let actions = 0;
+  for (let turn = 0; turn < 20; turn++) {
+    await expect.poll(async () => (await saved(page))?.needsPlan).toBe(false);
+    const session = await saved(page);
+    const finished = Object.values(session.timers).filter(
+      (t) => t.completedAt,
+    ).length;
+    if (finished === session.plan.steps.length) break;
+    const now = await page.evaluate(() => Date.now());
+    const deadlines = Object.values(session.timers)
+      .filter((t) => !t.completedAt)
+      .map((t) => Date.parse(t.endsAt));
+    const next = session.plan.steps.find(
+      (s) => !session.timers[JSON.stringify([s.recipe_id, s.id])],
+    );
+    if (next?.can_start)
+      deadlines.push(Date.parse(session.startedAt) + next.start_seconds * 1000);
+    const wait = Math.max(500, Math.min(...deadlines) - now);
+    expect(Number.isFinite(wait)).toBeTruthy();
+    await page.clock.fastForward(wait);
+    await checkWidth(page);
+    const control = page.locator(".cook-current .cook-primary");
+    await expect(control).toBeVisible();
+    await control.tap();
+    actions++;
+    await expect.poll(async () => (await saved(page)).actions).toBe(actions);
+  }
+  await expect(page.getByText("Ужин готов.", { exact: true })).toBeVisible();
+  expect(actions).toBeLessThanOrEqual(7);
+  console.log("Гречка и кабачки, 360 px:", actions, "нажатий на 7 шагов");
+  await button(page, "Да").click();
+  await expect(button(page, "Да")).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(button(page, "Да")).toHaveAttribute("aria-pressed", "true");
+  await checkWidth(page);
+  await button(page, "Новый ужин").click();
+  await expect(search(page)).toBeVisible();
+});

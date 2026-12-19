@@ -45,6 +45,14 @@ def test_matches_part_of_name_regardless_of_case():
     assert names(response) == [{"id": "fried-zucchini", "name": "Жареные кабачки"}]
 
 
+@pytest.mark.parametrize(
+    "query", ["Запеченный картофель", "  ЗАПЕЧЁННЫЙ   КАРТОФЕЛЬ ", "картоф запече\u0308н"]
+)
+def test_search_matches_words_in_any_order_and_keeps_original_name(query):
+    response = client.get("/api/recipes", params={"q": query})
+    assert names(response) == [{"id": "roasted-potatoes", "name": "Запечённый картофель"}]
+
+
 def test_returns_empty_list_when_no_names_match():
     response = client.get("/api/recipes", params={"q": "борщ"})
 

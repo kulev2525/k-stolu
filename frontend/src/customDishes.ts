@@ -1,3 +1,4 @@
+import { withStorageLock } from "./cookingStorage";
 import { isRecipe } from "./useCatalog";
 import type { Recipe } from "./useCatalog";
 
@@ -74,7 +75,7 @@ function isStages(value: unknown): value is Stages {
   );
 }
 
-const storageKey = "k-stolu:custom-dishes:v1";
+export const customDishesKey = "k-stolu:custom-dishes:v1";
 
 export function isCustomDish(recipe: unknown): recipe is CustomDish {
   if (!isRecipe(recipe) || !("instructions" in recipe)) return false;
@@ -104,15 +105,32 @@ export function isCustomDish(recipe: unknown): recipe is CustomDish {
   );
 }
 
+function readDishes() {
+  const saved: unknown = JSON.parse(
+    localStorage.getItem(customDishesKey) ?? "[]",
+  );
+  if (!Array.isArray(saved)) throw new Error("Invalid dish list");
+  return saved;
+}
+
 export function loadCustomDishes(): CustomDish[] {
   try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-    return Array.isArray(saved) ? saved.filter(isCustomDish) : [];
+    return readDishes().filter(isCustomDish);
   } catch {
     return [];
   }
 }
 
-export function saveCustomDishes(dishes: CustomDish[]) {
-  localStorage.setItem(storageKey, JSON.stringify(dishes));
+// Не записываем поверх изменений, сделанных с момента открытия другой вкладки.
+export function storeCustomDish(dish: CustomDish) {
+  return withStorageLock(customDishesKey, () => {
+    const saved = readDishes();
+    const index = saved.findIndex(
+      (item) => isCustomDish(item) && item.id === dish.id,
+    );
+    if (index < 0) saved.unshift(dish);
+    else saved[index] = dish;
+    localStorage.setItem(customDishesKey, JSON.stringify(saved));
+    return saved.filter(isCustomDish);
+  });
 }

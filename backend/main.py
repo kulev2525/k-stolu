@@ -1,6 +1,7 @@
 import logging
 from math import ceil
 from pathlib import Path
+from unicodedata import normalize
 
 import yaml
 from fastapi import FastAPI, Request
@@ -88,10 +89,19 @@ async def limit_body_size(request: Request, call_next):
     return await call_next(request)
 
 
+def search_text(text: str) -> str:
+    return normalize("NFC", text).casefold().replace("ё", "е")
+
+
 @app.get("/api/recipes")
 def list_recipes(q: str = "") -> list[RecipeSummary]:
-    query = q.casefold()
-    return [recipe for recipe in RECIPES if query in recipe.name.casefold()]
+    words = search_text(q).split()
+
+    def matches(recipe: RecipeSummary) -> bool:
+        name = search_text(recipe.name)
+        return all(word in name for word in words)
+
+    return list(filter(matches, RECIPES))
 
 
 def plan_error(status: int, code: str, message: str, details: object = None) -> JSONResponse:
