@@ -307,3 +307,30 @@ test("кнопка копирует продукты по блюдам без и
   await expect(page.locator(".plan-step")).toHaveCount(7);
   await checkWidth(page);
 });
+
+test("у коротких шагов есть крупные кнопки, выбор сохраняется при повороте экрана", async ({
+  page,
+}) => {
+  await preview(page);
+  const controls = page.locator(".timeline-lane button");
+  await expect(controls).toHaveCount(7);
+  const compact = page.locator(".timeline-short").first();
+  await expect(compact).toBeVisible();
+  expect((await compact.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await compact.tap();
+  await expect(compact).toHaveAttribute("aria-pressed", "true");
+  const detail = page.locator(".timeline-detail p");
+  const text = await detail.innerText();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator(".timeline-short")).toHaveCount(0);
+  await expect(detail).toHaveText(text);
+  await button(page, "По часам").click();
+  for (const control of await controls.all()) {
+    const area = await control.boundingBox();
+    expect(Math.min(area.width, area.height)).toBeGreaterThanOrEqual(24);
+    const label = await control.getAttribute("aria-label");
+    expect(label).toContain(await control.textContent());
+  }
+  await controls.first().click();
+  await expect(detail).toContainText("Промыть гречку");
+});

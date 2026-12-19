@@ -1,5 +1,5 @@
 import { ChartGantt, ChevronLeft, ChevronRight, Flag } from "lucide-react";
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { dishTone, stepEnd, stepKey } from "./plans";
 import type { Plan, PlannedStep } from "./plans";
@@ -44,6 +44,18 @@ export function CookingTimeline({
 }) {
   const [wallClock, setWallClock] = useState(false);
   const [selection, select] = useState("");
+  const chartId = useId();
+  const lanes = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const node = lanes.current;
+    if (!node) return;
+    const measure = () => setWidth(node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const selected =
     plan.steps.find((step) => stepKey(step) === selection) ??
     currentStep ??
@@ -62,6 +74,34 @@ export function CookingTimeline({
     untimed.has(stepKey(step))
       ? `Готово · ${time(stepEnd(step))}`
       : `${time(step.start_seconds)} → ${time(stepEnd(step))}`;
+  const short = (step: PlannedStep) =>
+    width > 0 && width * step.duration_seconds < 26 * Math.max(1, duration);
+  const stepId = (step: PlannedStep) =>
+    `${chartId}-step-${plan.steps.indexOf(step)}`;
+  const lengthLabel = (step: PlannedStep) =>
+    untimed.has(stepKey(step))
+      ? "Готово"
+      : durationText(step.duration_seconds, true);
+
+  function control(step: PlannedStep, dish: string) {
+    const text = short(step)
+      ? `${time(step.start_seconds)} · ${lengthLabel(step)}`
+      : lengthLabel(step);
+    return (
+      <button
+        type="button"
+        id={stepId(step)}
+        key={step.id}
+        className={short(step) ? "timeline-short" : "timeline-hit"}
+        aria-label={`${text}. ${dish}. ${step.name}. ${intervalLabel(step)}`}
+        aria-pressed={step === selected}
+        aria-current={step === currentStep ? "step" : undefined}
+        onClick={() => select(stepKey(step))}
+      >
+        <span>{text}</span>
+      </button>
+    );
+  }
 
   return (
     <section className="plan-panel timeline" aria-labelledby="timeline-title">
@@ -101,7 +141,7 @@ export function CookingTimeline({
             </span>
           ))}
         </div>
-        <div className="timeline-lanes">
+        <div className="timeline-lanes" ref={lanes}>
           {elapsed !== undefined && (
             <div
               className="timeline-now"
@@ -117,6 +157,7 @@ export function CookingTimeline({
               (step) => step.recipe_id === dish.id,
             );
             const finish = Math.max(...steps.map(stepEnd));
+            const compact = steps.filter(short);
             return (
               <div
                 key={dish.id}
@@ -144,9 +185,10 @@ export function CookingTimeline({
                       />
                     ))}
                     {row.map((step) => (
-                      <button
-                        type="button"
+                      <label
                         key={step.id}
+                        htmlFor={stepId(step)}
+                        data-selected={step === selected}
                         className={`timeline-step ${step.active ? "hands-on" : "hatched"}`}
                         style={
                           {
@@ -155,20 +197,18 @@ export function CookingTimeline({
                             "--at": step.start_seconds / Math.max(1, duration),
                           } as CSSProperties
                         }
-                        aria-label={`${dish.name}. ${step.name}. ${intervalLabel(step)}`}
-                        aria-pressed={step === selected}
-                        aria-current={step === currentStep ? "step" : undefined}
-                        onClick={() => select(stepKey(step))}
                       >
-                        <span aria-hidden="true">
-                          {untimed.has(stepKey(step))
-                            ? "Готово"
-                            : durationText(step.duration_seconds, true)}
-                        </span>
-                      </button>
+                        {!short(step) && control(step, dish.name)}
+                      </label>
                     ))}
                   </div>
                 ))}
+                {compact.length > 0 && (
+                  <div className="timeline-compact">
+                    <span>Короткие шаги</span>
+                    {compact.map((step) => control(step, dish.name))}
+                  </div>
+                )}
               </div>
             );
           })}
