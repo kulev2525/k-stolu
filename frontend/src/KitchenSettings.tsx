@@ -2,71 +2,15 @@ import { Minus, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-export type KitchenProfile = {
-  burners: number;
-  pots: number;
-  pans: number;
-  oven: boolean;
-};
-
-type KitchenCount = Exclude<keyof KitchenProfile, "oven">;
-
-const storageKey = "k-stolu:kitchen:v1";
-const defaultKitchen: KitchenProfile = {
-  burners: 4,
-  pots: 2,
-  pans: 1,
-  oven: true,
-};
-
-const equipment: {
-  key: KitchenCount;
-  label: string;
-  minimum: number;
-  maximum: number;
-}[] = [
-  { key: "burners", label: "Конфорки", minimum: 1, maximum: 6 },
-  {
-    key: "pots",
-    label: "Кастрюли",
-    minimum: 0,
-    maximum: Number.MAX_SAFE_INTEGER,
-  },
-  {
-    key: "pans",
-    label: "Сковороды",
-    minimum: 0,
-    maximum: Number.MAX_SAFE_INTEGER,
-  },
-];
-
-export function loadKitchen(): KitchenProfile {
-  try {
-    const stored: unknown = JSON.parse(
-      localStorage.getItem(storageKey) ?? "null",
-    );
-    if (!stored || typeof stored !== "object") return defaultKitchen;
-
-    const profile = { ...defaultKitchen };
-    for (const { key, minimum, maximum } of equipment) {
-      const amount = (stored as Partial<KitchenProfile>)[key];
-      if (
-        typeof amount === "number" &&
-        Number.isSafeInteger(amount) &&
-        amount >= minimum &&
-        amount <= maximum
-      ) {
-        profile[key] = amount;
-      }
-    }
-    if ("oven" in stored && typeof stored.oven === "boolean") {
-      profile.oven = stored.oven;
-    }
-    return profile;
-  } catch {
-    return defaultKitchen;
-  }
-}
+import {
+  equipment,
+  incompatibleDishes,
+  kitchenKey,
+  sameKitchen,
+} from "./kitchen";
+import type { KitchenProfile } from "./kitchen";
+import type { Recipe } from "./useCatalog";
+export type { KitchenProfile } from "./kitchen";
 
 function plural(n: number, one: string, few: string, many: string) {
   const tens = n % 100;
@@ -93,10 +37,12 @@ function describeDinnerKitchen(kitchen: KitchenProfile) {
 
 export function KitchenSettings({
   profile,
+  selected,
   dinnerKitchen,
   onSave,
 }: {
   profile: KitchenProfile;
+  selected: Recipe[];
   dinnerKitchen?: KitchenProfile;
   onSave: (profile: KitchenProfile) => void;
 }) {
@@ -104,6 +50,8 @@ export function KitchenSettings({
   const [draft, setDraft] = useState(profile);
   const [saveError, setSaveError] = useState(false);
   const [saved, setSaved] = useState("");
+
+  const affected = dinnerKitchen ? [] : incompatibleDishes(selected, draft);
 
   function open() {
     setDraft(profile);
@@ -114,8 +62,12 @@ export function KitchenSettings({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (sameKitchen(draft, profile)) {
+      dialog.current?.close();
+      return;
+    }
     try {
-      localStorage.setItem(storageKey, JSON.stringify(draft));
+      localStorage.setItem(kitchenKey, JSON.stringify(draft));
     } catch {
       setSaveError(true);
       return;
@@ -223,6 +175,17 @@ export function KitchenSettings({
               </span>
             </label>
           </div>
+          {affected.length > 0 && (
+            <div className="kitchen-impact" role="status">
+              <strong>После сохранения придётся заменить</strong>
+              <ul>
+                {affected.map((name, i) => (
+                  <li key={i}>{name}</li>
+                ))}
+              </ul>
+              <p>Остальные блюда останутся в ужине.</p>
+            </div>
+          )}
           {saveError && (
             <p className="error-message" role="alert">
               Браузер не смог сохранить профиль кухни. Попробуйте ещё раз.
@@ -231,8 +194,19 @@ export function KitchenSettings({
           <button className="button primary-button" type="submit">
             {dinnerKitchen
               ? "Сохранить для следующего ужина"
-              : "Сохранить настройки"}
+              : affected.length
+                ? "Убрать и выбрать замену"
+                : "Сохранить настройки"}
           </button>
+          {affected.length > 0 && (
+            <button
+              type="button"
+              className="button kitchen-cancel"
+              onClick={() => dialog.current?.close()}
+            >
+              Отмена
+            </button>
+          )}
         </form>
       </dialog>
     </>
