@@ -1,6 +1,8 @@
 import logging
+from itertools import combinations
 from math import ceil
 from pathlib import Path
+from typing import Literal
 from unicodedata import normalize
 
 import yaml
@@ -9,11 +11,24 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
-from .domain.planning import PlanningError, PlanningProblem, Recalculator, Scheduler
+from .domain.planning import (
+    MissingEquipment,
+    NoPlanFound,
+    PlanningError,
+    PlanningProblem,
+    Recalculator,
+    Scheduler,
+)
 from .domain.recipes import EQUIPMENT_ORDER, Recipe
-from .plan_api import CreatePlanRequest, PlanResponse, RecalculatePlanRequest
+from .plan_api import CreatePlanRequest, KitchenProfile, PlanResponse, RecalculatePlanRequest
+
+Category = Literal["Гарнир", "Самостоятельное", "Салат", "Закуска", "Суп", "Завтрак", "Десерт"]
+
+
+class CatalogRecipe(Recipe):
+    categories: list[Category] = Field(min_length=1)
 
 
 class RecipeSummary(BaseModel):
@@ -23,6 +38,7 @@ class RecipeSummary(BaseModel):
     active_minutes: int
     equipment: list[str]
     ingredients: list[str]
+    categories: list[Category]
 
 
 def total_seconds(recipe: Recipe) -> int:
@@ -49,11 +65,12 @@ def summarize(recipe: Recipe) -> RecipeSummary:
         active_minutes=ceil(sum(s.duration_seconds for s in recipe.steps if s.active) / 60),
         equipment=[kind for kind in EQUIPMENT_ORDER if kind in used],
         ingredients=recipe.ingredients,
+        categories=recipe.categories if isinstance(recipe, CatalogRecipe) else [],
     )
 
 
 CATALOG_PATH = Path(__file__).resolve().parents[1] / "recipes" / "catalog.yaml"
-CATALOG_ADAPTER = TypeAdapter(tuple[Recipe, ...])
+CATALOG_ADAPTER = TypeAdapter(tuple[CatalogRecipe, ...])
 logger = logging.getLogger(__name__)
 
 
@@ -138,7 +155,12 @@ async def planning_failure(_: Request, error: PlanningError) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, error: RequestValidationError):
-    if request.url.path.rstrip("/") not in {"/api/plans", "/api/plans/recalc"}:
+    if request.url.path.rstrip("/") not in {
+        "/api/plans",
+        "/api/plans/recalc",
+        "/api/plans/estimate",
+        "/api/quick-dinners",
+    }:
         return await request_validation_exception_handler(request, error)
     issue = error.errors()[0]
     message = (
@@ -153,6 +175,45 @@ async def invalid_request(request: Request, error: RequestValidationError):
 def create_plan(request: CreatePlanRequest) -> PlanResponse:
     problem = PlanningProblem(request.resolve_recipes(CATALOG), request.kitchen.equipment())
     return PlanResponse.from_plan(problem, Scheduler.build(problem))
+
+
+class Estimate(BaseModel):
+    duration_seconds: int
+    active_seconds: int
+
+
+@app.post("/api/plans/estimate")
+def estimate_plan(request: CreatePlanRequest) -> Estimate:
+    # Keep background estimates separate from explicit plan creation in metrics.
+    plan = create_plan(request)
+    return Estimate(
+        duration_seconds=plan.duration_seconds,
+        active_seconds=sum(step.duration_seconds for step in plan.steps if step.active),
+    )
+
+
+class QuickDinner(BaseModel):
+    ids: tuple[str, str]
+    duration_seconds: int
+
+
+@app.post("/api/quick-dinners")
+def quick_dinners(kitchen: KitchenProfile) -> list[QuickDinner]:
+    # The longest chain is a lower bound. Even two short recipes may need the
+    # same cook or pan, so only the scheduler can decide whether a pair fits.
+    limit = 15 * 60
+    candidates = (r for r in CATALOG if total_seconds(r) <= limit)
+    pairs = []
+    for left, right in combinations(candidates, 2):
+        problem = PlanningProblem((left, right), kitchen.equipment())
+        try:
+            plan = Scheduler.build(problem)
+        except (MissingEquipment, NoPlanFound):
+            continue
+        duration = max(interval.end for interval in plan.intervals.values())
+        if duration <= limit:
+            pairs.append(QuickDinner(ids=(left.id, right.id), duration_seconds=duration))
+    return sorted(pairs, key=lambda pair: pair.duration_seconds)
 
 
 @app.post("/api/plans/recalc")

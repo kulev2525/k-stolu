@@ -1,5 +1,6 @@
 import { isCustomDish } from "./customDishes";
-import type { KitchenProfile } from "./KitchenSettings";
+import type { KitchenProfile } from "./kitchen";
+import { missingEquipment, sameKitchen } from "./kitchen";
 import { isPlan, isRecord } from "./plans";
 import type { Plan } from "./plans";
 import { isRecipe } from "./useCatalog";
@@ -40,9 +41,6 @@ export function loadDinnerDraft(kitchen: KitchenProfile): DinnerDraft {
     const { selected, preview, servingInput, kitchen: profile } = saved;
     if (
       !isRecord(profile) ||
-      !Object.entries(kitchen).every(
-        ([key, value]) => profile[key] === value,
-      ) ||
       !Array.isArray(selected) ||
       selected.length < 1 ||
       selected.length > 3 ||
@@ -54,7 +52,13 @@ export function loadDinnerDraft(kitchen: KitchenProfile): DinnerDraft {
       return emptyDinner;
     }
 
+    const compatible = selected.filter(
+      ({ recipe }) => !missingEquipment(recipe, kitchen),
+    );
+    if (!compatible.length) return emptyDinner;
     const matches =
+      sameKitchen(kitchen, profile as KitchenProfile) &&
+      compatible.length === selected.length &&
       isPlan(preview) &&
       preview.recipes.length === selected.length &&
       selected.every(({ recipe, color }) =>
@@ -63,7 +67,7 @@ export function loadDinnerDraft(kitchen: KitchenProfile): DinnerDraft {
         ),
       );
     return {
-      selected,
+      selected: compatible,
       preview: matches ? preview : null,
       servingInput: typeof servingInput === "string" ? servingInput : null,
     };

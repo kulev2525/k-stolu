@@ -1,5 +1,5 @@
 import { isCustomDish } from "./customDishes";
-import type { KitchenProfile } from "./KitchenSettings";
+import type { KitchenProfile } from "./kitchen";
 import { isEquipment } from "./useCatalog";
 import type { Equipment, Recipe } from "./useCatalog";
 
@@ -149,7 +149,7 @@ export class PlanRequestError extends Error {}
 
 const planRequestTimeout = 5000;
 
-async function postPlan(path: string, data: object, signal: AbortSignal) {
+async function postJson(path: string, data: object, signal: AbortSignal) {
   // AbortSignal.any и AbortSignal.timeout нет в Safari до 17.4,
   // поэтому сигналы объединяются вручную.
   const request = new AbortController();
@@ -168,8 +168,7 @@ async function postPlan(path: string, data: object, signal: AbortSignal) {
     if (!response.ok && isRecord(value) && typeof value.message === "string") {
       throw new PlanRequestError(value.message);
     }
-    if (!response.ok || !isPlan(value))
-      throw new Error("Invalid plan response");
+    if (!response.ok) throw new Error("Invalid plan response");
     return value;
   } finally {
     window.clearTimeout(timeout);
@@ -177,23 +176,73 @@ async function postPlan(path: string, data: object, signal: AbortSignal) {
   }
 }
 
+async function postPlan(path: string, data: object, signal: AbortSignal) {
+  const value = await postJson(path, data, signal);
+  if (!isPlan(value)) throw new Error("Invalid plan response");
+  return value;
+}
+
+function planRequest(dishes: Recipe[], kitchen: KitchenProfile) {
+  return {
+    dishes: dishes.map((dish) =>
+      isCustomDish(dish)
+        ? { ...dish, type: "custom" }
+        : { id: dish.id, type: "catalog" },
+    ),
+    kitchen,
+  };
+}
+
 export function createPlan(
   dishes: Recipe[],
   kitchen: KitchenProfile,
   signal: AbortSignal,
 ) {
-  return postPlan(
-    "/api/plans",
-    {
-      dishes: dishes.map((dish) =>
-        isCustomDish(dish)
-          ? { ...dish, type: "custom" }
-          : { id: dish.id, type: "catalog" },
-      ),
-      kitchen,
-    },
+  return postPlan("/api/plans", planRequest(dishes, kitchen), signal);
+}
+
+export async function estimatePlan(
+  dishes: Recipe[],
+  kitchen: KitchenProfile,
+  signal: AbortSignal,
+) {
+  const value = await postJson(
+    "/api/plans/estimate",
+    planRequest(dishes, kitchen),
     signal,
   );
+  if (
+    !isRecord(value) ||
+    !isNonnegativeInteger(value.duration_seconds) ||
+    !value.duration_seconds ||
+    !isNonnegativeInteger(value.active_seconds) ||
+    value.active_seconds > value.duration_seconds
+  )
+    throw new Error("Invalid estimate");
+  return { duration: value.duration_seconds, active: value.active_seconds };
+}
+
+type QuickDinner = { ids: [string, string]; duration_seconds: number };
+function isQuickDinner(value: unknown): value is QuickDinner {
+  return (
+    isRecord(value) &&
+    isStringList(value.ids) &&
+    value.ids.length === 2 &&
+    value.ids[0] !== value.ids[1] &&
+    isNonnegativeInteger(value.duration_seconds) &&
+    value.duration_seconds > 0 &&
+    value.duration_seconds <= 900
+  );
+}
+
+export async function quickDinners(
+  kitchen: KitchenProfile,
+  signal: AbortSignal,
+) {
+  const value = await postJson("/api/quick-dinners", kitchen, signal);
+  if (!Array.isArray(value) || !value.every(isQuickDinner))
+    throw new Error("Invalid quick dinners");
+  return value;
 }
 
 export function recalculatePlan(

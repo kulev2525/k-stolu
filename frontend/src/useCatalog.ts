@@ -1,3 +1,4 @@
+import { missingEquipment, type KitchenProfile } from "./kitchen";
 import { useEffect, useState } from "react";
 
 export const equipmentKinds = ["burner", "pot", "pan", "oven"] as const;
@@ -14,6 +15,7 @@ export type Recipe = {
   active_minutes: number;
   equipment: Equipment[];
   ingredients: string[];
+  categories?: string[];
 };
 
 type Catalog =
@@ -36,6 +38,9 @@ export function isRecipe(value: unknown): value is Recipe {
     "equipment" in value &&
     Array.isArray(value.equipment) &&
     value.equipment.every(isEquipment) &&
+    (!("categories" in value) ||
+      (Array.isArray(value.categories) &&
+        value.categories.every((item) => typeof item === "string"))) &&
     "ingredients" in value &&
     Array.isArray(value.ingredients) &&
     value.ingredients.every((item) => typeof item === "string")
@@ -46,13 +51,52 @@ function searchText(text: string) {
   return text.normalize("NFC").toLocaleLowerCase("ru").replaceAll("ё", "е");
 }
 
-export function filterRecipes(recipes: Recipe[], search: string) {
+export type CatalogFilters = {
+  categories: string[];
+  fast: boolean;
+  available: boolean;
+  order: "catalog" | "time" | "active" | "name";
+};
+export const initialFilters: CatalogFilters = {
+  categories: [],
+  fast: false,
+  available: false,
+  order: "catalog",
+};
+
+export function categoriesOf(recipe: Recipe) {
+  return recipe.id.startsWith("custom:") ? ["Свои"] : (recipe.categories ?? []);
+}
+
+export function filterRecipes(
+  recipes: Recipe[],
+  search: string,
+  filters: CatalogFilters,
+  kitchen: KitchenProfile,
+) {
   const words = searchText(search).split(/\s+/).filter(Boolean);
-  if (!words.length) return recipes;
-  return recipes.filter(({ name }) => {
-    const normalized = searchText(name);
+  const matches = recipes.filter((recipe) => {
+    if (filters.fast && recipe.total_minutes > 15) return false;
+    if (filters.available && missingEquipment(recipe, kitchen)) return false;
+    const tags = categoriesOf(recipe);
+    if (
+      filters.categories.length &&
+      !tags.some((tag) => filters.categories.includes(tag))
+    )
+      return false;
+    const normalized = searchText([recipe.name, ...tags].join(" "));
     return words.every((word) => normalized.includes(word));
   });
+  switch (filters.order) {
+    case "time":
+      return matches.sort((a, b) => a.total_minutes - b.total_minutes);
+    case "active":
+      return matches.sort((a, b) => a.active_minutes - b.active_minutes);
+    case "name":
+      return matches.sort((a, b) => a.name.localeCompare(b.name, "ru"));
+    default:
+      return matches;
+  }
 }
 
 // Весь каталог уже нужен для первого экрана. Поиск по нему не требует сети.

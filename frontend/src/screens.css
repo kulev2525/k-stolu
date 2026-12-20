@@ -751,3 +751,35 @@
     grid-column: auto;
   }
 }
+
+.undo-step {
+  position: sticky;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: min(440px, 100% - 24px);
+  margin: 12px auto;
+  padding: 8px 8px 8px 16px;
+  background: var(--ground);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--ink);
+  font-size: 15px;
+  box-shadow: 0 6px 24px #153c3026;
+}
+
+.undo-step .button {
+  background: var(--accent);
+  color: white;
+  padding-inline: 12px;
+  min-height: 48px;
+  font-size: 14px;
+  flex: none;
+}
+.plan-serving,
+.cook-forecast {
+  overflow-wrap: anywhere;
+}

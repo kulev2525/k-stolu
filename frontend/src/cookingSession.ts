@@ -29,6 +29,11 @@ export type CookingSession = {
   feedback: Feedback | null;
   needsPlan: boolean;
   advanceAfterPlan?: true;
+  undo?: {
+    key: string;
+    at: number;
+    timers: Record<string, StepTimer>;
+  };
   example?: true;
 };
 
@@ -89,8 +94,20 @@ function isSession(value: unknown): value is CookingSession {
   }
   const start = value.startedAt;
   const keys = new Set(value.plan.steps.map(stepKey));
-  return Object.entries(value.timers).every(
-    ([key, timer]) => keys.has(key) && isStepTimer(timer, start),
+  const validTimers = (timers: unknown) =>
+    isRecord(timers) &&
+    Object.entries(timers).every(
+      ([key, timer]) => keys.has(key) && isStepTimer(timer, start),
+    );
+  const undo = value.undo;
+  return (
+    validTimers(value.timers) &&
+    (undo === undefined ||
+      (isRecord(undo) &&
+        typeof undo.key === "string" &&
+        keys.has(undo.key) &&
+        isNonnegativeInteger(undo.at) &&
+        validTimers(undo.timers)))
   );
 }
 
@@ -194,6 +211,27 @@ export function cookingStepsAt(session: CookingSession, now: number) {
   };
 }
 
+export function forecastNotice(
+  session: CookingSession,
+  now: number,
+  failed: boolean,
+) {
+  const { due } = cookingStepsAt(session, now);
+  if (due) {
+    const dish = dishLabel(session.plan, due.recipe_id);
+    return `Проверьте шаг «${due.name}» (${dish.name}). После подтверждения или продления уточним время подачи.`;
+  }
+  if (failed) return "План пока не пересчитан";
+  if (session.needsPlan) return "Пересчитываем план…";
+  if (
+    !isFinished(session) &&
+    Date.parse(session.startedAt) + session.plan.duration_seconds * 1000 <= now
+  ) {
+    return "План отстаёт. Продолжите готовку, чтобы уточнить время подачи.";
+  }
+  return "";
+}
+
 function dueStep(session: CookingSession, now: number, key?: string) {
   const step = nextStep(session);
   if (
@@ -247,7 +285,7 @@ export function updateCooking(
     const update = startDueStep(session, now, action.key);
     return update === session
       ? session
-      : { ...update, actions: session.actions + 1 };
+      : { ...update, actions: session.actions + 1, undo: undefined };
   }
 
   let nextTimer: StepTimer;
@@ -274,6 +312,14 @@ export function updateCooking(
   }
   const next = {
     ...session,
+    undo:
+      action.type === "extend"
+        ? undefined
+        : {
+            key: action.key,
+            at: now,
+            timers: session.timers,
+          },
     timers: { ...session.timers, [action.key]: nextTimer },
     actions: session.actions + 1,
   };
@@ -285,6 +331,42 @@ export function updateCooking(
       needsPlan && (action.type !== "extend" || session.advanceAfterPlan)
         ? true
         : undefined,
+  };
+}
+
+export const undoWindowMs = 10_000;
+
+export function undoCompletion(
+  session: CookingSession,
+  expectedAction: number,
+  now: number,
+): CookingSession {
+  const { undo } = session;
+  if (
+    !undo ||
+    session.actions !== expectedAction ||
+    now < undo.at ||
+    now - undo.at >= undoWindowMs ||
+    !session.timers[undo.key]?.completedAt
+  )
+    return session;
+
+  // Only automatic starts may have occurred since the confirmation. Keep
+  // notifications and deadlines of unrelated timers, including in other tabs.
+  const timers = Object.fromEntries(
+    Object.entries(undo.timers).map(([key, old]) => [
+      key,
+      key === undo.key ? old : (session.timers[key] ?? old),
+    ]),
+  );
+  return {
+    ...session,
+    timers,
+    undo: undefined,
+    feedback: null,
+    needsPlan: true,
+    advanceAfterPlan: undefined,
+    actions: session.actions + 1,
   };
 }
 

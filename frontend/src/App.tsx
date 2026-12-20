@@ -1,12 +1,12 @@
 import { ArrowRight, ChevronDown, Clock3, Plus, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { isFinished } from "./cookingSession";
 import { CookingNow } from "./CookingNow";
 import { CustomDishForm, SavedDishTemperature } from "./CustomDishForm";
 import { DinnerComplete } from "./DinnerComplete";
 import { emptyDinner, loadDinnerDraft, saveDinnerDraft } from "./dinnerDraft";
 import { DinnerPlan } from "./DinnerPlan";
-import { KitchenSettings, loadKitchen } from "./KitchenSettings";
+import { KitchenSettings } from "./KitchenSettings";
 import type { KitchenProfile } from "./KitchenSettings";
 import {
   isCustomDish,
@@ -21,43 +21,32 @@ import { DinnerPlate } from "./Plate";
 import { createPlan, PlanRequestError } from "./plans";
 import { enableTimerSound } from "./timerSound";
 import { useDishDraft } from "./dishDraft";
-import { useCatalog, filterRecipes } from "./useCatalog";
-import type { Equipment, Recipe } from "./useCatalog";
+import { CatalogControls } from "./CatalogControls";
+import { DinnerEstimate } from "./DinnerEstimate";
+import { useCatalog, filterRecipes, initialFilters } from "./useCatalog";
+import type { Recipe } from "./useCatalog";
 import { useCooking } from "./useCooking";
+import { UndoCompletion } from "./UndoCompletion";
 
-const equipmentNames: Record<Equipment, string> = {
-  burner: "плита",
-  pot: "кастрюля",
-  pan: "сковорода",
-  oven: "духовка",
-};
-
-function describeTools(recipe: Recipe) {
-  return recipe.equipment.map((item) => equipmentNames[item]).join(", ");
-}
-
-/** Чего из нужного блюду нет на кухне. Пустая строка — всё есть. */
-function missingEquipment(recipe: Recipe, kitchen: KitchenProfile) {
-  const missing: Record<Equipment, boolean> = {
-    burner: kitchen.burners < 1,
-    pot: kitchen.pots < 1,
-    pan: kitchen.pans < 1,
-    oven: !kitchen.oven,
-  };
-  const lacking = recipe.equipment.filter((item) => missing[item]);
-  return lacking.length
-    ? `${lacking.length > 1 ? "Нужны" : "Нужна"} ${lacking.map((item) => equipmentNames[item]).join(" и ")}`
-    : "";
-}
+import {
+  loadKitchen,
+  kitchenKey,
+  sameKitchen,
+  describeTools,
+  missingEquipment,
+  incompatibleDishes,
+} from "./kitchen";
 
 const minimumDishes = 2;
 const maximumDishes = 3;
 type View = "catalog" | "custom" | "plan" | "session-plan" | "cooking";
 
 export function App() {
+  const [filters, setFilters] = useState(initialFilters);
   const [search, setSearch] = useState("");
   const [dinnerExpanded, setDinnerExpanded] = useState(false);
   const [kitchen, setKitchen] = useState(loadKitchen);
+  const [kitchenNotice, setKitchenNotice] = useState("");
   const [customDishes, setCustomDishes] = useState(loadCustomDishes);
   const dishDraft = useDishDraft();
   const [opened, setOpened] = useState<string | null>(null);
@@ -80,15 +69,22 @@ export function App() {
   const catalogTitle = useRef<HTMLHeadingElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const { catalog, retry } = useCatalog();
+  const syncKitchen = useEffectEvent(() => applyKitchen(loadKitchen(), true));
 
   useEffect(() => {
     function syncDishes(event: StorageEvent) {
+      if (event.key === kitchenKey || event.key === null) syncKitchen();
       if (event.key === customDishesKey || event.key === null) {
         setCustomDishes(loadCustomDishes());
       }
     }
     window.addEventListener("storage", syncDishes);
-    return () => window.removeEventListener("storage", syncDishes);
+    const refresh = () => syncKitchen();
+    window.addEventListener("pageshow", refresh);
+    return () => {
+      window.removeEventListener("storage", syncDishes);
+      window.removeEventListener("pageshow", refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -104,12 +100,35 @@ export function App() {
     (sum, { recipe }) => sum + recipe.active_minutes,
     0,
   );
-  const recipes = filterRecipes(
-    [...customDishes, ...(catalog.status === "ready" ? catalog.recipes : [])],
-    search,
-  );
+  const allRecipes = [
+    ...customDishes,
+    ...(catalog.status === "ready" ? catalog.recipes : []),
+  ];
+  const recipes = filterRecipes(allRecipes, search, filters, kitchen);
+
+  function choosePair(pair: Recipe[]) {
+    if (applyKitchen(loadKitchen(), true)) return;
+    cancelPlanRequest();
+    const next = selected.filter((item) =>
+      pair.some((recipe) => item.recipe.id === recipe.id),
+    );
+    for (const recipe of pair) {
+      if (next.some((item) => item.recipe.id === recipe.id)) continue;
+      const color = [1, 2, 3].find(
+        (slot) => !next.some((item) => item.color === slot),
+      );
+      if (color) next.push({ recipe, color });
+    }
+    setDraft({ ...draft, selected: next, preview: null });
+    setSearch("");
+    setFilters(initialFilters);
+    setKitchenNotice("");
+    setDinnerExpanded(true);
+    requestAnimationFrame(() => planButton.current?.focus());
+  }
 
   function toggleRecipe(recipe: Recipe) {
+    setKitchenNotice("");
     cancelPlanRequest();
     const remaining = selected.filter((item) => item.recipe.id !== recipe.id);
     if (remaining.length < count) {
@@ -142,16 +161,33 @@ export function App() {
     });
   }
 
-  function saveKitchen(profile: KitchenProfile) {
+  function applyKitchen(profile: KitchenProfile, external = false) {
+    if (sameKitchen(kitchen, profile)) return false;
     cancelPlanRequest();
+    const removed = incompatibleDishes(
+      selected.map((item) => item.recipe),
+      profile,
+    );
+    const message = external
+      ? "Кухня изменена в другой вкладке."
+      : "Настройки кухни изменены.";
+    setKitchenNotice(
+      removed.length
+        ? `${message} Выберите замену для ${removed.join(", ")}.`
+        : view === "plan"
+          ? `${message} Составьте план заново.`
+          : "",
+    );
     setKitchen(profile);
-    setDraft({
-      ...draft,
-      selected: selected.filter(
+    setDraft((current) => ({
+      ...current,
+      preview: null,
+      selected: current.selected.filter(
         ({ recipe }) => !missingEquipment(recipe, profile),
       ),
-    });
-    if (view === "plan") backToCatalog();
+    }));
+    if (view === "plan") setView("catalog");
+    return true;
   }
 
   function clearSearch() {
@@ -172,6 +208,7 @@ export function App() {
     if (!(await storeDish(dish))) return false;
     dishDraft.clear();
     setSearch("");
+    setFilters(initialFilters);
     setOpened(dish.id);
     setView("catalog");
     requestAnimationFrame(() => customButton.current?.focus());
@@ -184,6 +221,7 @@ export function App() {
     setDraft(emptyDinner);
     setDinnerExpanded(false);
     setSearch("");
+    setFilters(initialFilters);
     setOpened(null);
     setView("catalog");
   }
@@ -213,6 +251,7 @@ export function App() {
 
   async function buildPlan() {
     if (count < minimumDishes || request.current) return;
+    if (applyKitchen(loadKitchen(), true)) return;
     const controller = new AbortController();
     request.current = controller;
     setIsPlanning(true);
@@ -223,7 +262,8 @@ export function App() {
         kitchen,
         controller.signal,
       );
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || applyKitchen(loadKitchen(), true))
+        return;
       setDraft({
         ...draft,
         preview: {
@@ -254,13 +294,15 @@ export function App() {
       <div className="shell header-content">
         <span className="wordmark">К столу</span>
         <KitchenSettings
+          key={JSON.stringify(kitchen)}
           profile={kitchen}
+          selected={selected.map(({ recipe }) => recipe)}
           dinnerKitchen={
             view === "cooking" || view === "session-plan"
               ? session?.kitchen
               : undefined
           }
-          onSave={saveKitchen}
+          onSave={applyKitchen}
         />
       </div>
     </header>
@@ -291,6 +333,7 @@ export function App() {
         <DinnerPlan
           plan={plan}
           session={reviewedSession}
+          planFailed={!!cooking.planError}
           servingInput={servingInput}
           onServingInput={(value) =>
             setDraft({ ...draft, servingInput: value })
@@ -303,6 +346,7 @@ export function App() {
                 : "Начать готовку"
           }
           onCook={async (target) => {
+            if (!reviewedSession && applyKitchen(loadKitchen(), true)) return;
             if (
               !reviewedSession &&
               session &&
@@ -344,6 +388,13 @@ export function App() {
             onAction={cooking.act}
             onBack={() => setView("session-plan")}
             onStop={newDinner}
+          />
+        )}
+        {session.undo && (
+          <UndoCompletion
+            key={session.actions}
+            session={session}
+            onUndo={cooking.undo}
           />
         )}
       </>
@@ -429,8 +480,8 @@ export function App() {
               <input
                 ref={searchInput}
                 type="search"
-                aria-label="Поиск блюд по названию"
-                placeholder="Поиск по названию"
+                aria-label="Поиск блюд по названию или категории"
+                placeholder="Название или категория"
                 value={search}
                 onChange={(event) => setSearch(event.currentTarget.value)}
               />
@@ -445,6 +496,22 @@ export function App() {
                 </button>
               )}
             </div>
+            {catalog.status === "ready" && (
+              <CatalogControls
+                recipes={allRecipes}
+                filters={filters}
+                onChange={setFilters}
+                count={recipes.length}
+                selected={selected}
+                kitchen={kitchen}
+                onChoose={choosePair}
+              />
+            )}
+            {kitchenNotice && (
+              <p className="kitchen-impact" role="status">
+                {kitchenNotice}
+              </p>
+            )}
 
             {catalog.status === "loading" && (
               <p className="catalog-message" role="status">
@@ -461,9 +528,13 @@ export function App() {
             )}
             {catalog.status === "ready" && recipes.length === 0 && (
               <p className="catalog-message" role="status">
-                {search.trim()
-                  ? "По этому запросу ничего не найдено. Попробуйте другое название."
-                  : "В каталоге пока нет блюд."}
+                {filters.fast ||
+                filters.available ||
+                filters.categories.length > 0
+                  ? "Нет блюд с такими условиями. Измените фильтры или поиск."
+                  : search.trim()
+                    ? "По этому запросу ничего не найдено. Попробуйте другое название."
+                    : "В каталоге пока нет блюд."}
               </p>
             )}
             {recipes.length > 0 && (
@@ -577,6 +648,9 @@ export function App() {
                             </>
                           ) : (
                             <p className="details-title">
+                              {recipe.categories?.length
+                                ? recipe.categories.join(" · ") + " · "
+                                : ""}
                               Продукты · руками {recipe.active_minutes} мин
                             </p>
                           )}
@@ -672,12 +746,22 @@ export function App() {
                 </dl>
               )}
             </div>
-            <p className="dinner-status" role="status">
-              {count === 0 && "Выберите хотя бы два блюда."}
-              {count === 1 && "Добавьте ещё хотя бы одно блюдо."}
-              {count === minimumDishes && "Можно добавить ещё одно блюдо."}
-              {count === maximumDishes && "Выбрано три блюда."}
-            </p>
+            {count >= minimumDishes ? (
+              <DinnerEstimate
+                key={JSON.stringify([
+                  selected.map((item) => item.recipe.id),
+                  kitchen,
+                ])}
+                selected={selected}
+                kitchen={kitchen}
+              />
+            ) : (
+              <p className="dinner-status" role="status">
+                {count === 0
+                  ? "Выберите хотя бы два блюда."
+                  : "Добавьте ещё хотя бы одно блюдо."}
+              </p>
+            )}
             {planError && (
               <p className="error-message" role="alert">
                 {planError}

@@ -8,7 +8,12 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { cookingStepsAt, dishLabel, plannedStart } from "./cookingSession";
+import {
+  cookingStepsAt,
+  dishLabel,
+  forecastNotice,
+  plannedStart,
+} from "./cookingSession";
 import type { CookingAction, CookingSession } from "./cookingSession";
 import { CountdownRing } from "./Plate";
 import { stepKey } from "./plans";
@@ -268,6 +273,7 @@ export function CookingNow({
   );
   const servingTime =
     Date.parse(session.startedAt) + plan.duration_seconds * 1000;
+  const forecast = forecastNotice(session, now, !!planError);
 
   function act(event: MouseEvent<HTMLButtonElement>, action: CookingAction) {
     const eventTime = performance.now();
@@ -513,13 +519,7 @@ export function CookingNow({
         </div>
       )}
       <p className="cook-forecast" role="status">
-        {planError
-          ? "План пока не пересчитан"
-          : session.needsPlan
-            ? "Пересчитываем план…"
-            : due
-              ? "Уточним время подачи после проверки готовности"
-              : `Подача около ${clockText(servingTime)}`}
+        {forecast || `Подача около ${clockText(servingTime)}`}
       </p>
       <div className="cook-toolbar">
         <button className="button plan-back" type="button" onClick={onBack}>

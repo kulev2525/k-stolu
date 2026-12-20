@@ -450,22 +450,16 @@ class Scheduler:
             critical[key] = problem.steps[key].duration_seconds + max(
                 (critical[child] for child in problem.successors[key]), default=0
             )
-        yield sorted(problem.steps, key=lambda key: -critical[key])
-        yield sorted(problem.steps, key=lambda key: (problem.steps[key].active, -critical[key]))
-
-        def oven_temperature(recipe: Recipe) -> int:
-            return min(
-                (
-                    step.temperature_celsius
-                    for step in recipe.steps
-                    if "oven" in step.equipment and step.temperature_celsius is not None
-                ),
-                default=351,
-            )
-
-        ids = [recipe.id for recipe in sorted(problem.recipes, key=oven_temperature)]
+        # A click order conveys no priority. Explore ties between dishes in a
+        # stable order, preserving the author's step order within each dish.
+        ids = sorted(recipe.id for recipe in problem.recipes)
         for permutation in permutations(ids):
             rank = {recipe: index for index, recipe in enumerate(permutation)}
+            yield sorted(problem.steps, key=lambda key: (-critical[key], rank[key[0]]))
+            yield sorted(
+                problem.steps,
+                key=lambda key: (problem.steps[key].active, -critical[key], rank[key[0]]),
+            )
             yield sorted(problem.steps, key=lambda key: (rank[key[0]], -critical[key]))
 
     @classmethod
@@ -537,7 +531,7 @@ class Scheduler:
 
         if best is None and not fixed:
             # If greedy placement locks equipment in a circular wait, try one dish at a time.
-            for recipe_order in permutations(problem.recipes):
+            for recipe_order in permutations(sorted(problem.recipes, key=lambda r: r.id)):
                 order = [(recipe.id, step.id) for recipe in recipe_order for step in recipe.steps]
                 candidate = _place(problem, order, now, fixed, {}, serial=True)
                 if candidate is not None:
@@ -571,4 +565,13 @@ class Recalculator:
             )
             for key, actual in progress.items()
         }
+        # Starting on schedule changes which steps are available, not the
+        # forecast. Reuse only a plan consistent with the entire actual history.
+        if fixed and all(
+            span.end - span.start == problem.steps[key].duration_seconds
+            for key, span in fixed.items()
+        ):
+            original = Scheduler.build(problem)
+            if PlanValidator.check(problem, original.intervals, now_seconds, fixed):
+                return Plan(original.intervals, _startable(problem, fixed, now_seconds))
         return Scheduler.build(problem, now_seconds, fixed)
