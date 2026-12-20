@@ -144,3 +144,114 @@ test("отмена убирает автозапуск, восстанавлив
     await expect(tab.locator(".undo-step")).toHaveCount(0);
   }
 });
+
+const omelet = "Омлет с сыром";
+const toast = "Горячий бутерброд";
+const salad = "Салат из огурцов и помидоров";
+const estimate = (page) => page.locator(".dinner-estimate");
+
+test("фильтры сохраняют выбор, объединяют категории без дублей и ограничивают время", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await choose(page, "Куриная грудка");
+  await button(page, "Фильтры").click();
+  await button(page, "Гарнир").click();
+  await button(page, "До 15 минут").click();
+  await expect(page.locator("button.recipe")).toHaveCount(2);
+  await expect(dish(page, zucchini)).toBeVisible();
+  await expect(dish(page, "Стручковая фасоль")).toBeVisible();
+  await choose(page, zucchini);
+  await button(page, "Закуска").click();
+  await expect(dish(page, zucchini)).toHaveCount(1);
+  await expect(dish(page, zucchini)).toHaveAttribute("aria-pressed", "true");
+  await expect(dish(page, salad)).toBeVisible();
+  await page.getByRole("combobox").selectOption("time");
+  const times = await page
+    .locator(".recipe-meta strong")
+    .evaluateAll((nodes) => nodes.map((el) => parseInt(el.textContent)));
+  expect(times).toEqual([...times].sort((a, b) => a - b));
+  await button(page, "Сбросить фильтры").click();
+  await expect(page.locator("button.recipe")).toHaveCount(21);
+  await expect(dish(page, "Куриная грудка")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await noOven(page);
+  await expect(page.locator("dialog .kitchen-impact")).toContainText(
+    "Куриная грудка",
+  );
+  await button(page, "Убрать и выбрать замену").click();
+  await button(page, "Для моей кухни").click();
+  await expect(dish(page, fish)).toHaveCount(0);
+  await expect(dish(page, zucchini)).toHaveAttribute("aria-pressed", "true");
+  await plan(page, grain);
+  expect((await preview(page)).recipes).toHaveLength(2);
+});
+
+test("время всего ужина учитывает сковороду, быстрые пары сверены с планом и заменяют выбор явно", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await choose(page, omelet, toast);
+  await expect(estimate(page)).toContainText("около 18 мин");
+  await expect(estimate(page)).toContainText("сковороде");
+  await button(page, "Ужин за 15 минут").click();
+  const options = page.locator(".quick-pairs button");
+  await expect(options).toHaveCount(3);
+  const omeletPair = options.filter({ hasText: omelet });
+  await expect(omeletPair).toContainText(salad);
+  await expect(omeletPair).not.toContainText(toast);
+  await expect(omeletPair).toContainText("Заменить состав ужина");
+  await omeletPair.click();
+  await expect(estimate(page)).toContainText("около 13 мин");
+  await expect(dish(page, toast)).toHaveAttribute("aria-pressed", "false");
+  await plan(page);
+  expect((await preview(page)).duration_seconds).toBe(750);
+});
+
+test("изменение кухни обновляет прогноз и набор быстрых пар", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await choose(page, omelet, toast);
+  await expect(estimate(page)).toContainText("сковороде");
+  await page.locator(".kitchen-button").click();
+  await button(page, "Увеличить количество: Сковороды").click();
+  const updated = page.waitForRequest(
+    (r) =>
+      r.url().endsWith("/api/plans/estimate") &&
+      r.postDataJSON().kitchen.pans === 2,
+  );
+  await button(page, "Сохранить настройки").click();
+  await updated;
+  await expect(estimate(page)).toContainText("Весь ужин");
+  await expect(estimate(page)).not.toContainText("одной сковороде");
+  await button(page, "Ужин за 15 минут").click();
+  await expect(page.locator(".quick-pairs")).toBeVisible();
+  await page.locator(".kitchen-button").click();
+  await button(page, "Уменьшить количество: Сковороды").click({
+    clickCount: 2,
+  });
+  await button(page, "Убрать и выбрать замену").click();
+  await expect(page.locator(".quick-pairs button")).toHaveCount(1);
+  await expect(estimate(page)).toHaveCount(0);
+  await page.locator(".kitchen-button").click();
+  await button(page, "Уменьшить количество: Кастрюли").click({ clickCount: 2 });
+  await button(page, "Сохранить настройки").click();
+  await expect(page.locator(".catalog-options")).toContainText("нет пар");
+});
+
+test("ошибка прогноза допускает повтор, старое время скрывается при изменении выбора", async ({
+  page,
+}) => {
+  await page.route("**/api/plans/estimate", (r) => r.abort(), { times: 1 });
+  await page.goto("/");
+  await choose(page, omelet, toast);
+  await button(page, "Пересчитать").click();
+  await expect(estimate(page)).toContainText("около 18 мин");
+  await choose(page, toast);
+  await expect(estimate(page)).toHaveCount(0);
+  await choose(page, salad);
+  await expect(estimate(page)).toContainText("около 13 мин");
+});

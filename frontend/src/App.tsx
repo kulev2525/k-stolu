@@ -21,7 +21,9 @@ import { DinnerPlate } from "./Plate";
 import { createPlan, PlanRequestError } from "./plans";
 import { enableTimerSound } from "./timerSound";
 import { useDishDraft } from "./dishDraft";
-import { useCatalog, filterRecipes } from "./useCatalog";
+import { CatalogControls } from "./CatalogControls";
+import { DinnerEstimate } from "./DinnerEstimate";
+import { useCatalog, filterRecipes, initialFilters } from "./useCatalog";
 import type { Recipe } from "./useCatalog";
 import { useCooking } from "./useCooking";
 import { UndoCompletion } from "./UndoCompletion";
@@ -40,6 +42,7 @@ const maximumDishes = 3;
 type View = "catalog" | "custom" | "plan" | "session-plan" | "cooking";
 
 export function App() {
+  const [filters, setFilters] = useState(initialFilters);
   const [search, setSearch] = useState("");
   const [dinnerExpanded, setDinnerExpanded] = useState(false);
   const [kitchen, setKitchen] = useState(loadKitchen);
@@ -97,10 +100,32 @@ export function App() {
     (sum, { recipe }) => sum + recipe.active_minutes,
     0,
   );
-  const recipes = filterRecipes(
-    [...customDishes, ...(catalog.status === "ready" ? catalog.recipes : [])],
-    search,
-  );
+  const allRecipes = [
+    ...customDishes,
+    ...(catalog.status === "ready" ? catalog.recipes : []),
+  ];
+  const recipes = filterRecipes(allRecipes, search, filters, kitchen);
+
+  function choosePair(pair: Recipe[]) {
+    if (applyKitchen(loadKitchen(), true)) return;
+    cancelPlanRequest();
+    const next = selected.filter((item) =>
+      pair.some((recipe) => item.recipe.id === recipe.id),
+    );
+    for (const recipe of pair) {
+      if (next.some((item) => item.recipe.id === recipe.id)) continue;
+      const color = [1, 2, 3].find(
+        (slot) => !next.some((item) => item.color === slot),
+      );
+      if (color) next.push({ recipe, color });
+    }
+    setDraft({ ...draft, selected: next, preview: null });
+    setSearch("");
+    setFilters(initialFilters);
+    setKitchenNotice("");
+    setDinnerExpanded(true);
+    requestAnimationFrame(() => planButton.current?.focus());
+  }
 
   function toggleRecipe(recipe: Recipe) {
     setKitchenNotice("");
@@ -183,6 +208,7 @@ export function App() {
     if (!(await storeDish(dish))) return false;
     dishDraft.clear();
     setSearch("");
+    setFilters(initialFilters);
     setOpened(dish.id);
     setView("catalog");
     requestAnimationFrame(() => customButton.current?.focus());
@@ -195,6 +221,7 @@ export function App() {
     setDraft(emptyDinner);
     setDinnerExpanded(false);
     setSearch("");
+    setFilters(initialFilters);
     setOpened(null);
     setView("catalog");
   }
@@ -453,8 +480,8 @@ export function App() {
               <input
                 ref={searchInput}
                 type="search"
-                aria-label="Поиск блюд по названию"
-                placeholder="Поиск по названию"
+                aria-label="Поиск блюд по названию или категории"
+                placeholder="Название или категория"
                 value={search}
                 onChange={(event) => setSearch(event.currentTarget.value)}
               />
@@ -469,6 +496,17 @@ export function App() {
                 </button>
               )}
             </div>
+            {catalog.status === "ready" && (
+              <CatalogControls
+                recipes={allRecipes}
+                filters={filters}
+                onChange={setFilters}
+                count={recipes.length}
+                selected={selected}
+                kitchen={kitchen}
+                onChoose={choosePair}
+              />
+            )}
             {kitchenNotice && (
               <p className="kitchen-impact" role="status">
                 {kitchenNotice}
@@ -490,9 +528,13 @@ export function App() {
             )}
             {catalog.status === "ready" && recipes.length === 0 && (
               <p className="catalog-message" role="status">
-                {search.trim()
-                  ? "По этому запросу ничего не найдено. Попробуйте другое название."
-                  : "В каталоге пока нет блюд."}
+                {filters.fast ||
+                filters.available ||
+                filters.categories.length > 0
+                  ? "Нет блюд с такими условиями. Измените фильтры или поиск."
+                  : search.trim()
+                    ? "По этому запросу ничего не найдено. Попробуйте другое название."
+                    : "В каталоге пока нет блюд."}
               </p>
             )}
             {recipes.length > 0 && (
@@ -606,6 +648,9 @@ export function App() {
                             </>
                           ) : (
                             <p className="details-title">
+                              {recipe.categories?.length
+                                ? recipe.categories.join(" · ") + " · "
+                                : ""}
                               Продукты · руками {recipe.active_minutes} мин
                             </p>
                           )}
@@ -701,12 +746,22 @@ export function App() {
                 </dl>
               )}
             </div>
-            <p className="dinner-status" role="status">
-              {count === 0 && "Выберите хотя бы два блюда."}
-              {count === 1 && "Добавьте ещё хотя бы одно блюдо."}
-              {count === minimumDishes && "Можно добавить ещё одно блюдо."}
-              {count === maximumDishes && "Выбрано три блюда."}
-            </p>
+            {count >= minimumDishes ? (
+              <DinnerEstimate
+                key={JSON.stringify([
+                  selected.map((item) => item.recipe.id),
+                  kitchen,
+                ])}
+                selected={selected}
+                kitchen={kitchen}
+              />
+            ) : (
+              <p className="dinner-status" role="status">
+                {count === 0
+                  ? "Выберите хотя бы два блюда."
+                  : "Добавьте ещё хотя бы одно блюдо."}
+              </p>
+            )}
             {planError && (
               <p className="error-message" role="alert">
                 {planError}
