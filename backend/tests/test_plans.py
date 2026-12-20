@@ -522,3 +522,28 @@ def test_rejects_oversized_and_unsized_request_bodies():
     )
     assert unsized.status_code == 411
     assert unsized.json()["code"] == "length_required"
+
+
+def test_estimate_uses_same_kitchen_and_planner_as_the_complete_plan():
+    payload = {
+        "kitchen": KITCHEN,
+        "dishes": [{"type": "catalog", "id": k} for k in ("cheese-omelette", "grilled-cheese")],
+    }
+    preview = client.post("/api/plans/estimate", json=payload).json()
+    plan = client.post("/api/plans", json=payload).json()
+    assert preview["duration_seconds"] == plan["duration_seconds"] == 1050
+    assert preview["active_seconds"] == sum(
+        s["duration_seconds"] for s in plan["steps"] if s["active"]
+    )
+    payload["kitchen"] = {**KITCHEN, "pans": 0}
+    assert client.post("/api/plans/estimate", json=payload).status_code == 409
+
+
+def test_quick_pairs_respect_the_entire_dinner_and_current_profile():
+    pairs = client.post("/api/quick-dinners", json=KITCHEN).json()
+    assert [p["duration_seconds"] for p in pairs] == [750, 840, 885]
+    assert all("cucumber-tomato-salad" in p["ids"] for p in pairs)
+    without_pan = client.post("/api/quick-dinners", json={**KITCHEN, "pans": 0}).json()
+    assert without_pan == pairs[-1:]
+    bare = client.post("/api/quick-dinners", json={**KITCHEN, "pans": 0, "pots": 0})
+    assert bare.json() == []

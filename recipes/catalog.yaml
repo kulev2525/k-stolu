@@ -1,4 +1,5 @@
 - id: buckwheat
+  categories: [Гарнир, Самостоятельное]
   name: Гречка с маслом
   ingredients:
     - Гречневая крупа, 150 г
@@ -31,6 +32,7 @@
       depends_on: [simmer]
 
 - id: fried-zucchini
+  categories: [Гарнир, Закуска]
   name: Жареные кабачки
   ingredients:
     - Кабачок, 300 г
@@ -55,6 +57,7 @@
       depends_on: [fry]
 
 - id: roasted-potatoes
+  categories: [Гарнир, Самостоятельное]
   name: Запечённый картофель
   ingredients:
     - Картофель, 500 г
@@ -100,6 +103,7 @@
       depends_on: [roast]
 
 - id: lemon-chicken
+  categories: [Самостоятельное]
   name: Куриная грудка с лимоном и тимьяном
   source_url: https://www.bbcgoodfood.com/recipes/baked-chicken-lemon
   ingredients:
@@ -154,6 +158,7 @@
       depends_on: [check-temperature]
 
 - id: cheese-omelette
+  categories: [Самостоятельное, Завтрак]
   name: Омлет с сыром
   source_url: https://www.bbcgoodfood.com/recipes/basic-omelette
   ingredients:
@@ -187,6 +192,7 @@
       depends_on: [cook-eggs]
 
 - id: red-lentil-soup
+  categories: [Самостоятельное, Суп]
   name: Суп из красной чечевицы с морковью
   source_url: https://www.bbcgoodfood.com/recipes/red-lentil-carrot-soup
   ingredients:
@@ -235,6 +241,7 @@
       depends_on: [simmer]
 
 - id: spaghetti-garlic-oil
+  categories: [Самостоятельное, Гарнир]
   name: Спагетти с чесноком и оливковым маслом
   source_url: https://www.bbcgoodfood.com/recipes/spaghetti-aglio-e-olio
   ingredients:
@@ -292,6 +299,7 @@
       depends_on: [cook-garlic]
 
 - id: greek-salad
+  categories: [Салат, Закуска]
   name: Греческий салат с фетой
   source_url: https://www.bbcgoodfood.com/recipes/greek-salad
   ingredients:
@@ -320,6 +328,7 @@
       depends_on: [add-toppings]
 
 - id: roasted-broccoli
+  categories: [Гарнир, Закуска]
   name: Запечённая брокколи с лимоном
   source_url: https://www.bbcgoodfood.com/recipes/roasted-broccoli
   ingredients:
@@ -381,6 +390,7 @@
       depends_on: [roast-second-half]
 
 - id: lemon-dill-green-beans
+  categories: [Гарнир, Закуска]
   name: Стручковая фасоль с лимоном и укропом
   source_url: https://extension.usu.edu/fscreate/files/handoutFFruitsLemonsHandout.pdf
   ingredients:
@@ -437,6 +447,7 @@
       depends_on: [drain-beans, mix-dressing]
 
 - id: boiled-dumplings
+  categories: [Самостоятельное]
   name: Пельмени варёные
   source_url: https://lifehacker.ru/kak-varit-pelmeni/
   ingredients:
@@ -489,6 +500,7 @@
       depends_on: [cook]
 
 - id: mashed-potatoes
+  categories: [Гарнир]
   name: Картофельное пюре
   source_url: https://www.bbcgoodfood.com/recipes/best-ever-creamy-mashed-potatoes
   ingredients:
@@ -542,6 +554,7 @@
       depends_on: [drain]
 
 - id: chicken-cutlets
+  categories: [Самостоятельное]
   name: Куриные котлеты на сковороде
   source_url: https://1000.menu/cooking/40812-kurinye-kotlety-na-skovorode
   ingredients:
@@ -574,6 +587,7 @@
       depends_on: [fry]
 
 - id: cucumber-tomato-salad
+  categories: [Салат, Закуска]
   name: Салат из огурцов и помидоров
   source_url: https://www.gastronom.ru/recipe/55039/ovoschnoj-salat-s-zapravkoj-iz-ukropa
   ingredients:
@@ -599,6 +613,7 @@
       depends_on: [dressing]
 
 - id: basmati-rice
+  categories: [Гарнир]
   name: Рассыпчатый рис басмати
   source_url: https://www.recipetineats.com/how-to-cook-basmati-rice/
   ingredients:
@@ -651,6 +666,7 @@
       depends_on: [rest]
 
 - id: baked-cod
+  categories: [Самостоятельное]
   name: Треска в духовке с лимоном
   source_url: https://www.budgetbytes.com/garlic-butter-baked-cod/
   ingredients:
@@ -707,6 +723,7 @@
       depends_on: [bake]
 
 - id: fried-mushrooms
+  categories: [Гарнир, Закуска]
   name: Жареные шампиньоны с луком
   source_url: https://lifehacker.ru/recipe/zharenye-shampinony-s-lukom/
   ingredients:
@@ -733,6 +750,7 @@
       depends_on: [fry]
 
 - id: chicken-noodle-soup
+  categories: [Самостоятельное, Суп]
   name: Куриный суп с вермишелью
   source_url: https://www.spendwithpennies.com/homemade-chicken-noodle-soup/
   ingredients:
@@ -776,6 +794,7 @@
       depends_on: [add-noodles]
 
 - id: syrniki
+  categories: [Самостоятельное, Завтрак, Десерт]
   name: Сырники из творога
   source_url: https://1000.menu/cooking/37190-prostye-syrniki-iz-tvoroga-na-skovorode
   ingredients:
@@ -810,6 +829,7 @@
       depends_on: [fry]
 
 - id: grilled-cheese
+  categories: [Самостоятельное, Завтрак, Закуска]
   name: Горячий бутерброд с сыром
   source_url: https://www.recipetineats.com/grilled-cheese-sandwich/
   ingredients:
@@ -836,6 +856,7 @@
       depends_on: [toast]
 
 - id: baked-apples
+  categories: [Десерт]
   name: Яблоки с корицей в духовке
   source_url: https://www.gastronom.ru/recipe/8767/zapechenye-yabloki
   ingredients:
