@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CookingTimeline } from "./CookingTimeline";
 import { DinnerIngredients } from "./DinnerIngredients";
-import { cookingStepsAt } from "./cookingSession";
+import { cookingStepsAt, forecastNotice } from "./cookingSession";
 import type { CookingSession } from "./cookingSession";
 import { dishTone, stepEnd, stepKey } from "./plans";
 import type { Plan } from "./plans";
@@ -22,6 +22,7 @@ export function DinnerPlan({
   onBack,
   onCook,
   actionLabel,
+  planFailed,
 }: {
   plan: Plan;
   session: CookingSession | null;
@@ -30,18 +31,14 @@ export function DinnerPlan({
   onBack: () => void;
   onCook: (target?: string) => void;
   actionLabel: string;
+  planFailed: boolean;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const targetField = useRef<HTMLInputElement>(null);
   const scheduleButton = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(Date.now);
-  const {
-    startedAt,
-    timers,
-    targetServingAt,
-    example,
-    needsPlan: updating,
-  } = session ?? {};
+  const { startedAt, timers, targetServingAt, example } = session ?? {};
+  const notice = session ? forecastNotice(session, now, planFailed) : "";
   const currentStep = session
     ? cookingStepsAt(session, now).current
     : undefined;
@@ -171,12 +168,16 @@ export function DinnerPlan({
             </>
           ) : (
             <>
-              <p>
-                {updating ? "Последний прогноз подачи" : "Примерная подача"}
-              </p>
-              <time dateTime={new Date(servingTime).toISOString()}>
-                {clockText(servingTime)}
-              </time>
+              {notice ? (
+                <p role="status">{notice}</p>
+              ) : (
+                <>
+                  <p>Примерная подача</p>
+                  <time dateTime={new Date(servingTime).toISOString()}>
+                    {clockText(servingTime)}
+                  </time>
+                </>
+              )}
               {targetServingAt && (
                 <p>
                   Цель подачи — {dayAndTime(Date.parse(targetServingAt), now)}

@@ -6,6 +6,9 @@ import {
   newCooking,
   progressForPlan,
   updateCooking,
+  undoCompletion,
+  undoWindowMs,
+  forecastNotice,
 } from "./cookingSession";
 import type { CookingSession } from "./cookingSession";
 import { cookingStorageKey, saveCooking } from "./cookingStorage";
@@ -30,6 +33,64 @@ const boil = stepKey({ recipe_id: "buckwheat", id: "boil" });
 function begin(): CookingSession {
   return newCooking(plan, exampleKitchen, start);
 }
+
+describe("отмена последнего подтверждения", () => {
+  it("возвращает исходный таймер и не сдвигает параллельный", () => {
+    const initial = begin();
+    const other = stepKey(
+      plan.steps.find((s) => s.recipe_id === "fried-zucchini")!,
+    );
+    initial.timers[other] = {
+      ...initial.timers[rinse],
+      endsAt: new Date(start + 300000).toISOString(),
+    };
+    const done = updateCooking(
+      initial,
+      { type: "complete", key: rinse },
+      start + 500,
+    );
+    const restored = decodeCooking(JSON.stringify(done))!;
+    const next = {
+      ...restored,
+      timers: { ...restored.timers, [boil]: initial.timers[rinse] },
+    };
+    const undo = undoCompletion(next, done.actions, start + 2000);
+    expect(undo.timers).toEqual(initial.timers);
+    expect(undo.needsPlan).toBe(true);
+    expect(undo.undo).toBeUndefined();
+  });
+
+  it("отвергает устаревшую отмену и отмену после продления", () => {
+    const done = updateCooking(
+      begin(),
+      { type: "complete", key: rinse },
+      start,
+    );
+    expect(undoCompletion(done, done.actions, start + undoWindowMs)).toBe(done);
+    expect(undoCompletion(done, done.actions - 1, start + 1)).toBe(done);
+    const next = {
+      ...done,
+      timers: { ...done.timers, [boil]: begin().timers[rinse] },
+    };
+    const extended = updateCooking(
+      next,
+      { type: "extend", key: boil, minutes: 2 },
+      start + 500,
+    );
+    expect(undoCompletion(extended, done.actions, start + 1200)).toBe(extended);
+    expect(extended.undo).toBeUndefined();
+  });
+
+  it("не показывает просроченную подачу и называет задержанный шаг", () => {
+    const notice = forecastNotice(
+      { ...begin(), needsPlan: false },
+      start + 30 * minute,
+      false,
+    );
+    expect(notice).toContain(plan.steps[0].name);
+    expect(notice).toContain(plan.recipes[0].name);
+  });
+});
 
 describe("начало готовки", () => {
   it("сразу запускает таймер первого доступного шага", () => {

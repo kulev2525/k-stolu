@@ -24,6 +24,7 @@ import { useDishDraft } from "./dishDraft";
 import { useCatalog, filterRecipes } from "./useCatalog";
 import type { Equipment, Recipe } from "./useCatalog";
 import { useCooking } from "./useCooking";
+import { UndoCompletion } from "./UndoCompletion";
 
 const equipmentNames: Record<Equipment, string> = {
   burner: "плита",
@@ -291,6 +292,7 @@ export function App() {
         <DinnerPlan
           plan={plan}
           session={reviewedSession}
+          planFailed={!!cooking.planError}
           servingInput={servingInput}
           onServingInput={(value) =>
             setDraft({ ...draft, servingInput: value })
@@ -344,6 +346,13 @@ export function App() {
             onAction={cooking.act}
             onBack={() => setView("session-plan")}
             onStop={newDinner}
+          />
+        )}
+        {session.undo && (
+          <UndoCompletion
+            key={session.actions}
+            session={session}
+            onUndo={cooking.undo}
           />
         )}
       </>

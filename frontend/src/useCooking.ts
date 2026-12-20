@@ -5,6 +5,7 @@ import {
   newCooking,
   progressForPlan,
   startDueStep,
+  undoCompletion,
   updateCooking,
 } from "./cookingSession";
 import type {
@@ -241,12 +242,20 @@ export function useCooking() {
     );
   }
 
+  function undo() {
+    return commit((current) =>
+      session && current?.startedAt === session.startedAt
+        ? undoCompletion(current, session.actions, Date.now())
+        : current,
+    );
+  }
+
   function setFeedback(feedback: Feedback) {
     void commit((current) =>
       current &&
       current.startedAt === session?.startedAt &&
       current.feedback !== feedback
-        ? { ...current, feedback }
+        ? { ...current, feedback, undo: undefined }
         : current,
     );
   }
@@ -260,6 +269,7 @@ export function useCooking() {
     act,
     start,
     leave,
+    undo,
     setFeedback,
     storageError,
     planError,
